@@ -1,0 +1,15 @@
+# Accounts, passwords and collections live here. Never commit it.
+db/*
+!db/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+# Invite code and local settings
+config.json
+# Generated at server start from data/*.json
+web/data.js
+web/app-source.html
+__pycache__/
+*.pyc
+.claude/settings.local.json
+.claude/

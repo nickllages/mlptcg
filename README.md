@@ -1,0 +1,65 @@
+# Harmony Deck Lab
+
+A deck builder, card database, tournament decklist browser, per-archetype card consensus and local AI assistant for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
+
+## What's in it
+
+| Screen | What it does |
+| --- | --- |
+| **Consensus** | Search any archetype (Main Character, themes like Nightmare Night or Hearth's Warming Eve, playstyles, or combinations) and see every card's play rate, average copies and Staple / Core / Flex / Tech label. Build the consensus list in one click. |
+| **Top Decks** | Placing lists from DreamTCG tournaments plus PonyRec decks, grouped by event. Shows how much of each deck you own. |
+| **Cards** | 773 released cards with effect text, searchable by name, text, keyword, cost and set. |
+| **Builder** | Rule checks (1 / 50 / 15 / 4, 4-copy limit, Everyday Scenes), Harmony curve, suggestions from the archetype's consensus, and **Swap** buttons for cards you don't own. |
+| **Collection** | Track what you own, import lists, and see which decks you're closest to building. |
+| **Assistant** | Ask in plain English: find cards that fit criteria, find decks built around a strategy, or replace cards you don't own. Runs on a local model (Qwen3 8B in Ollama); falls back to a built-in helper if the model isn't running. |
+
+## Running it
+
+Double-click **`Start Deck Lab.cmd`**. It starts Ollama (if installed), starts the server and opens <http://localhost:8765>.
+
+The console prints:
+- the address for other devices on your Wi-Fi (e.g. `http://192.168.1.20:8765`). Windows may ask to allow Python through the firewall the first time; allow it on private networks.
+- the **invite code** friends need to create an account. The first account created needs no code and becomes the admin.
+
+Requirements: Python 3.12 (standard library only, nothing to `pip install`). Optional: [Ollama](https://ollama.com) with `ollama pull qwen3:8b` for the AI.
+
+## Phones (iPhone and Android)
+
+The app is an installable web app (PWA):
+- **iPhone / iPad:** open the address in Safari → Share → **Add to Home Screen**.
+- **Android:** open it in Chrome → ⋮ → **Install app** / **Add to Home screen**.
+
+Your phone has to reach the PC running the server: same Wi-Fi, or a private network like [Tailscale](https://tailscale.com) when you're away from home. Tailscale also gives you an HTTPS address, which Android needs for the full install experience and offline mode.
+
+## Accounts and data
+
+- Everything is stored in **`db/harmony.db`** (SQLite): `users`, `sessions`, `decks`, `collection`.
+- Passwords are hashed with salted PBKDF2-SHA256 (240,000 rounds). Session cookies are random tokens stored only as SHA-256 hashes, `HttpOnly`, `SameSite=Strict`, 30-day expiry.
+- No email or other personal details are collected.
+- Failed sign-ins are throttled (8 tries per 10 minutes per username and address).
+- `db/` and `config.json` are in `.gitignore`, so accounts and the invite code never reach GitHub. Back up `db/harmony.db` to keep everyone's decks.
+
+`config.json` (created on first run):
+
+```json
+{ "host": "0.0.0.0", "port": 8765, "invite_code": "…", "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": true }
+```
+
+Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_signup": false` once everyone has an account.
+
+## Refreshing the card and deck data
+
+The data in `data/` was collected on 1 December 2026 from [PonyRec](https://ponyrec.net) (cards, images, 272 public decks) and [DreamTCG](https://dreamtcg.vercel.app) (English effect text, 67 tournament decks). The collection scripts are in `scripts/collect/`. After updating `data/*.json`, restart the server; `web/data.js` is rebuilt automatically.
+
+## Project layout
+
+```
+server/app.py      HTTP server, accounts, decks, collection API (SQLite)
+server/engine.py   card search, replacement finder, strategy deck search, deck analysis
+server/ai.py       Ollama tool-calling assistant + built-in fallback
+web/               the app (index.html, app.js, styles.css, sprites/, icons/, manifest, service worker)
+data/              cards.json, decks.json, sprites.json, consensus-by-archetype.csv
+scripts/collect/   data collection scripts (PowerShell)
+```
+
+A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belong to their owners.

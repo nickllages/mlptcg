@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Harmony Deck Lab</title>
+<meta name="description" content="Deck builder, card database, tournament decklists and local AI assistant for the Kayou My Little Pony TCG.">
+<meta name="theme-color" content="#B8306F">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deck Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&family=JetBrains+Mono:wght@500&display=swap">
+<style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}[hidden]{display:none!important}img{max-width:100%}</style>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="mark">IV</span>Harmony Deck Lab</div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#consensus" data-view="consensus">Consensus</a>
+      <a href="#decks" data-view="decks">Top Decks</a>
+      <a href="#cards" data-view="cards">Cards</a>
+      <a href="#builder" data-view="builder">Builder</a>
+      <a href="#collection" data-view="collection">Collection</a>
+      <a href="#assistant" data-view="assistant">Assistant</a>
+      <a href="#rules" data-view="rules">How to Play</a>
+    </nav>
+    <button class="userbtn" id="userbtn">Sign in</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner" id="offline" hidden>The Deck Lab server isn't reachable, so sign-in, collections and the assistant are off. Browsing and building still work, and decks save on this device.</div>
+
+  <!-- CONSENSUS -->
+  <section class="view" id="v-consensus">
+    <div class="head">
+      <div>
+        <h1>What each deck plays</h1>
+        <p>Pick a Main Character, a theme like Nightmare Night or Hearth's Warming Eve, a playstyle, or a combination. Play rate is the share of decks running at least one copy; average copies counts only the decks that run it.</p>
+      </div>
+      <div class="btnrow">
+        <button class="btn" id="c-copy">Copy consensus list</button>
+        <button class="btn primary" id="c-build">Build consensus deck</button>
+      </div>
+    </div>
+    <div class="bar">
+      <div class="combo">
+        <input type="search" id="c-arch-q" role="combobox" aria-expanded="false" aria-controls="c-arch-list" aria-autocomplete="list" autocomplete="off" placeholder="Search archetypes: Applejack, Nightmare Night, Aggro…" aria-label="Archetype">
+        <ul id="c-arch-list" role="listbox" hidden></ul>
+      </div>
+    </div>
+    <div class="picked" id="c-picked"></div>
+    <div class="bar">
+      <div class="seg" id="c-source" role="group" aria-label="Deck source">
+        <button data-v="all" aria-pressed="true">All decks</button>
+        <button data-v="tour" aria-pressed="false">Tournament results</button>
+        <button data-v="community" aria-pressed="false">Community builds</button>
+      </div>
+      <label class="field">Main Character card<select id="c-mc"></select></label>
+      <label class="field">Story<select id="c-story"></select></label>
+      <label class="check"><input type="checkbox" id="c-legal" checked> Complete 70-card decks only</label>
+    </div>
+    <div class="summary" id="c-summary"></div>
+    <div id="c-zones"></div>
+  </section>
+
+  <!-- TOP DECKS -->
+  <section class="view" id="v-decks" hidden>
+    <div class="head">
+      <div>
+        <h1>Top decklists</h1>
+        <p>Placing lists from tournaments recorded on DreamTCG, plus PonyRec decks tagged with a tournament finish. Switch to community builds to browse everything published on PonyRec.</p>
+      </div>
+    </div>
+    <div class="bar">
+      <div class="seg" id="d-source" role="group" aria-label="Deck source">
+        <button data-v="tour" aria-pressed="true">Tournament results</button>
+        <button data-v="community" aria-pressed="false">Community builds</button>
+        <button data-v="all" aria-pressed="false">All</button>
+      </div>
+      <div class="combo" style="max-width:340px">
+        <input type="search" id="d-arch-q" role="combobox" aria-expanded="false" aria-controls="d-arch-list" aria-autocomplete="list" autocomplete="off" placeholder="Any archetype" aria-label="Archetype">
+        <ul id="d-arch-list" role="listbox" hidden></ul>
+      </div>
+      <label class="field">Search<input type="search" id="d-q" placeholder="Deck, player, event or card"></label>
+      <label class="check" id="d-own-wrap" hidden><input type="checkbox" id="d-own"> Decks I can build first</label>
+    </div>
+    <div id="d-list"></div>
+  </section>
+
+  <!-- CARDS -->
+  <section class="view" id="v-cards" hidden>
+    <div class="head">
+      <div>
+        <h1>Card database</h1>
+        <p id="k-sub">Search by name, effect text, keyword or card number.</p>
+      </div>
+    </div>
+    <div class="bar">
+      <label class="field">Search<input type="search" id="k-q" placeholder="e.g. Farewell, Pegasus, BP02-SR08"></label>
+      <label class="field">Type<select id="k-type"></select></label>
+      <label class="field">Set<select id="k-set"></select></label>
+      <label class="field">Cost<select id="k-cost"></select></label>
+      <label class="field">Keyword<select id="k-kw"></select></label>
+      <label class="field">Sort<select id="k-sort">
+        <option value="set">Set order</option><option value="played">Most played</option><option value="cost">Harmony cost</option><option value="name">Name</option>
+      </select></label>
+      <label class="check"><input type="checkbox" id="k-unrel"> Include unreleased</label>
+      <label class="check" data-auth hidden><input type="checkbox" id="k-owned"> Only cards I own</label>
+    </div>
+    <div class="grid" id="k-grid"></div>
+    <div class="more"><button class="btn" id="k-more" hidden>Show more</button></div>
+  </section>
+
+  <!-- BUILDER -->
+  <section class="view" id="v-builder" hidden>
+    <div class="head">
+      <div>
+        <h1 id="b-title">Deck builder</h1>
+        <p>1 Main Character, 50 Main Deck, 15 Scene Deck, 4 Story cards. Up to 4 copies of a card number; Everyday Scenes are unlimited.</p>
+      </div>
+      <div class="btnrow">
+        <button class="btn" id="b-new">New deck</button>
+        <button class="btn" id="b-import">Import list</button>
+        <button class="btn" id="b-copy">Copy list</button>
+        <button class="btn" id="b-ask">Ask the assistant</button>
+        <button class="btn primary" id="b-save">Save deck</button>
+      </div>
+    </div>
+    <div class="seg mtabs" id="b-mtabs" role="group" aria-label="Builder panel">
+      <button data-v="search" aria-pressed="true">Find cards</button>
+      <button data-v="deck" aria-pressed="false">Deck <span id="b-mcount"></span></button>
+    </div>
+    <div class="builder" id="builder" data-show="search">
+      <div class="pane p-search">
+        <div class="bar">
+          <input type="search" id="b-q" placeholder="Search cards" aria-label="Search cards">
+          <select id="b-type" aria-label="Type"></select>
+          <select id="b-cost" aria-label="Cost"></select>
+        </div>
+        <div class="bar" style="margin-bottom:6px">
+          <label class="check"><input type="checkbox" id="b-arch" checked> Only Stories for my Main Character</label>
+          <label class="check" data-auth hidden><input type="checkbox" id="b-owned"> Only cards I own</label>
+        </div>
+        <div class="results" id="b-results"></div>
+      </div>
+      <div class="pane p-deck">
+        <input type="text" id="b-name" aria-label="Deck name" style="width:100%;font-family:var(--f-display);font-weight:700;font-size:18px;margin-bottom:10px">
+        <div class="mcslot" id="b-mc"></div>
+        <div id="b-zones"></div>
+        <ul class="checks" id="b-checks"></ul>
+        <div class="zonehead"><h3>Harmony curve</h3><span class="muted" style="font-size:12px">Main Deck cards by cost</span></div>
+        <div class="curve" id="b-curve"></div>
+        <div class="zonehead"><h3>Often played with this Main Character</h3><span class="muted" style="font-size:12px">Not in your deck yet</span></div>
+        <div class="sugg" id="b-sugg"></div>
+        <div class="zonehead"><h3>My decks</h3><span class="muted" style="font-size:12px" id="b-savedn"></span></div>
+        <div class="saved-list" id="b-saved"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COLLECTION -->
+  <section class="view" id="v-collection" hidden>
+    <div class="head">
+      <div>
+        <h1>My collection</h1>
+        <p id="o-sub">Track which cards you own. The builder, the Top Decks list and the assistant use it to show what you can build and what to swap.</p>
+      </div>
+      <div class="btnrow" data-auth hidden>
+        <button class="btn" id="o-import">Import list</button>
+        <button class="btn" id="o-export">Copy my collection</button>
+      </div>
+    </div>
+    <div id="o-gate"></div>
+    <div id="o-body" hidden>
+      <div class="summary" id="o-summary"></div>
+      <div class="zonehead"><h3>Decks you're closest to building</h3><span class="muted" style="font-size:12px">Complete decklists, by share of cards you own</span></div>
+      <div class="decks" id="o-build" style="margin:8px 0 18px"></div>
+      <div class="bar">
+        <label class="field">Search<input type="search" id="o-q" placeholder="Card name or number"></label>
+        <label class="field">Type<select id="o-type"></select></label>
+        <label class="field">Set<select id="o-set"></select></label>
+        <div class="seg" id="o-show" role="group" aria-label="Show">
+          <button data-v="all" aria-pressed="true">All cards</button>
+          <button data-v="owned" aria-pressed="false">Owned</button>
+          <button data-v="missing" aria-pressed="false">Missing</button>
+        </div>
+      </div>
+      <div class="coll-list" id="o-list"></div>
+      <div class="more"><button class="btn" id="o-more" hidden>Show more</button></div>
+    </div>
+  </section>
+
+  <!-- ASSISTANT -->
+  <section class="view" id="v-assistant" hidden>
+    <div class="head">
+      <div>
+        <h1>Deck assistant</h1>
+        <p>Ask in plain English. It searches the real card database and decklists on this PC, and knows your collection when you're signed in.</p>
+      </div>
+      <div class="aistatus" id="a-status"><i></i><span>Checking the local AI…</span></div>
+    </div>
+    <div class="chat">
+      <div class="pane" style="padding:12px">
+        <div class="log" id="a-log" aria-live="polite"></div>
+        <form class="composer" id="a-form">
+          <textarea id="a-in" placeholder="e.g. Cheap Pegasus that draw cards, or what can replace Wire Accident?" aria-label="Message"></textarea>
+          <button class="btn primary" id="a-send" type="submit">Send</button>
+        </form>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="a-deck" checked> Let the assistant see the deck open in the builder</label>
+      </div>
+      <div>
+        <h2 style="font-size:16px;margin-bottom:8px">Try asking</h2>
+        <div class="chips" id="a-chips">
+          <button>Find cheap Pegasus characters that draw cards</button>
+          <button>Show me aggressive Nightmare Night decks</button>
+          <button>What do Hearth's Warming Eve decks play?</button>
+          <button>Replace the cards I don't own in my open deck</button>
+          <button>Check my open deck and suggest improvements</button>
+          <button>Removal events that cost 3 or less</button>
+          <button>Which tournament decks can I build with my collection?</button>
+        </div>
+        <button class="btn small" id="a-clear" style="margin-top:14px">Clear conversation</button>
+        <p class="muted" style="font-size:12px;margin-top:14px">Answers come from a model running on the PC that hosts this app (Qwen3 8B through Ollama). If it isn't running, a built-in helper answers from the same data.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- RULES -->
+  <section class="view" id="v-rules" hidden>
+    <div class="head">
+      <div>
+        <h1>How to play</h1>
+        <p>A short primer on the Kayou My Little Pony Trading Card Game. For edge cases, use the official rulebook and the rulings on DreamTCG.</p>
+      </div>
+    </div>
+    <div class="rules">
+      <section>
+        <h2>Winning</h2>
+        <p>Your Main Character climbs a four-stage Story. Reach Stage IV and you win on the spot. You also win if your rival has to draw from an empty Main Deck.</p>
+        <div class="stages"><span>I</span><span>II</span><span>III</span><span>IV</span></div>
+        <p>Each Story stage carries an effect that fires when you advance onto it. Face-down <b>Plans</b> sit on your rival's stages and block you from advancing until your Characters clear them.</p>
+      </section>
+      <section>
+        <h2>Building a deck</h2>
+        <div class="zones4">
+          <div><b>1</b>Main Character. Represents you and sets your Story path.</div>
+          <div><b>50</b>Main Deck. Characters, Events and Items, max 4 per card number.</div>
+          <div><b>15</b>Scene Deck. Makes Harmony and holds Inspire effects. Everyday Scenes are unlimited.</div>
+          <div><b>4</b>Story Deck. One title, stages I to IV.</div>
+        </div>
+      </section>
+      <section>
+        <h2>A turn</h2>
+        <ol>
+          <li><b>Start.</b> Untap everything, draw a card (the first player skips the very first draw), then put the top card of your Scene Deck into your Scene Zone.</li>
+          <li><b>Main.</b> Tap upright Scenes for Harmony and spend it to play Characters into your three Adventure Zone columns, cast Events and attach Items (one per Character).</li>
+          <li><b>Exchange.</b> Characters facing each other in the same column compare Inspiration. Before the result, each player may flip a Scene face-down to use its Inspire (Inspo Boost), turn player first. The loser retires.</li>
+          <li><b>End.</b> Check hand size; "until end of turn" effects expire.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>Words you will see on cards</h2>
+        <ul>
+          <li><b>Harmony</b>: the resource. The number in the top corner is how many Scenes you tap.</li>
+          <li><b>Inspiration</b>: a Character's strength in an Exchange.</li>
+          <li><b>[Appear]</b>: triggers when the card is played. <b>[Farewell]</b>: triggers when the Character retires.</li>
+          <li><b>[Pre-Plan]</b>: triggers when the card is revealed from a Plan.</li>
+          <li><b>[Adventure]</b>: works while the Character is in the Adventure Zone. <b>[Tap]</b>: tap it to use the ability.</li>
+          <li><b>Rest Zone</b>: the discard pile (some cards say Retirement Area).</li>
+          <li><b>「Name」</b>: refers to every card with that name, across printings.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Reading the consensus</h2>
+        <ul>
+          <li><span class="lvl staple">Staple</span> in 80% or more of the decks.</li>
+          <li><span class="lvl core">Core</span> in 50 to 79%.</li>
+          <li><span class="lvl flex">Flex</span> in 20 to 49%. This is where players disagree.</li>
+          <li><span class="lvl tech">Tech</span> under 20%, usually meta calls or pet cards.</li>
+        </ul>
+        <p>Themes such as Nightmare Night count a deck when at least 20% of its Main Deck carries that keyword. Alternate-art and starter printings of the same card number are counted together.</p>
+      </section>
+      <section>
+        <h2>Install on your phone</h2>
+        <ul>
+          <li><b>iPhone / iPad:</b> open the app's address in Safari, tap Share, then <b>Add to Home Screen</b>.</li>
+          <li><b>Android:</b> open it in Chrome, tap the ⋮ menu, then <b>Install app</b> or <b>Add to Home screen</b>.</li>
+          <li>Your phone must reach the PC running the server: same Wi-Fi, or a private network such as Tailscale when you're away.</li>
+        </ul>
+        <button class="btn small install" id="install-btn">Install this app</button>
+      </section>
+      <section>
+        <h2>Further reading</h2>
+        <ul>
+          <li><a href="https://dreamtcg.vercel.app/how-to-play/" target="_blank" rel="noopener">DreamTCG rules, phases and Q&amp;A rulings</a></li>
+          <li><a href="https://ponyrec.net/decks/browse" target="_blank" rel="noopener">PonyRec deck browser</a></li>
+          <li><a href="https://kayoumylittleponycardgame.miraheze.org/wiki/" target="_blank" rel="noopener">Kayou MLP card game wiki</a></li>
+        </ul>
+      </section>
+    </div>
+  </section>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<div id="layer"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
