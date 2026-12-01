@@ -12,6 +12,18 @@ A deck builder, card database, tournament decklist browser, per-archetype card c
 | **Builder** | Rule checks (1 / 50 / 15 / 4, 4-copy limit, Everyday Scenes), Harmony curve, suggestions from the archetype's consensus, and **Swap** buttons for cards you don't own. |
 | **Collection** | Track what you own, import lists, and see which decks you're closest to building. |
 | **Assistant** | Ask in plain English: find cards that fit criteria, find decks built around a strategy, or replace cards you don't own. Runs on a local model (Qwen3 8B in Ollama); falls back to a built-in helper if the model isn't running. |
+| **Play** | A full game table. See below. |
+
+## The simulator (Play)
+
+- **Rules handled for you:** shuffle, 5-card hands with one mulligan (first player decides first), 4 face-down Plans, starting Scenes (first player's face-down), draw/untap/add-Scene each turn, no Exchange on each player's first turn, the column-by-column Exchange in the first player's order, ties retiring both, Advance Story / Disrupt Plan (lowest Plan; Pre-plans resolve), the 10-card hand limit, deck-out and Stage IV wins.
+- **Card effects run automatically** when the parser can read them (about 77% of released cards, 79% of cards in real decklists): draws, discards, +/− Inspiration, retiring with conditions, Treats, Rest Zone recursion, reveals, Scene effects, Inspo Boosts, "for each" and "while" bonuses, Item bonuses and granted abilities, Story stage effects. You pick targets by clicking highlighted cards. Anything it can't read appears as a **Resolve by hand** prompt with the card text.
+- **Harmony payment:** Automatic (taps face-down Scenes first so face-up ones stay ready for Inspo Boost) or Manual (you click the Scenes). Switch it in Play or in Table & sleeves.
+- **Modes:** practice with no opponent, hot-seat both sides, room codes, or **challenge any signed-in friend** from the "Signed-in players online" list. Games in progress show a Resume button.
+- **Table & sleeves:** 8 themed backgrounds and playmats, 6 sleeves, or upload your own images (kept on that device), plus card size and animations.
+- The action rail sits beside the board, never under your hand, so every button stays clickable. Drag cards or click them and use the rail.
+
+Online games live in the server's memory: restarting the server ends them.
 
 ## Running it
 

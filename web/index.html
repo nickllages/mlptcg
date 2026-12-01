@@ -30,6 +30,7 @@
       <a href="#builder" data-view="builder">Builder</a>
       <a href="#collection" data-view="collection">Collection</a>
       <a href="#assistant" data-view="assistant">Assistant</a>
+      <a href="#play" data-view="play">Play</a>
       <a href="#rules" data-view="rules">How to Play</a>
     </nav>
     <button class="userbtn" id="userbtn">Sign in</button>
@@ -234,6 +235,11 @@
     </div>
   </section>
 
+  <!-- PLAY (simulator) -->
+  <section class="view" id="v-play" hidden>
+    <div id="sim-root"></div>
+  </section>
+
   <!-- RULES -->
   <section class="view" id="v-rules" hidden>
     <div class="head">
@@ -315,5 +321,7 @@
 <div id="layer"></div>
 <script src="data.js"></script>
 <script src="app.js"></script>
+<link rel="stylesheet" href="sim.css">
+<script src="sim.js"></script>
 </body>
 </html>

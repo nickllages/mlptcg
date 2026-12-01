@@ -808,11 +808,16 @@ function showAccount() {
 $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
 
 /* ================= Routing & start ================= */
-const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "rules"];
-const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant, rules: () => {}};
+const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules"];
+const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
+  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}};
+window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet,
+  getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
+  route: () => route()};
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "consensus";
   for (const x of VIEWS) $("#v-" + x).hidden = x !== v;
+  if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".tabs a").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   RENDER[v]();
 }

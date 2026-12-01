@@ -276,6 +276,10 @@ class Handler(BaseHTTPRequestHandler):
                 origin = self.headers.get("Origin")
                 if origin and urlparse(origin).netloc != self.headers.get("Host"):
                     raise ApiError(403, "Cross-site request refused.")
+            if path == "/api/rooms" or path.startswith("/api/rooms/"):
+                return rooms_route(self, method, path)
+            if path == "/api/lobby" or path == "/api/challenges" or path.startswith("/api/challenges/"):
+                return lobby_route(self, method, path)
             handler = ROUTES.get((method, re.sub(r"/[^/]+$", "/:id", path))) or ROUTES.get((method, path))
             if not handler:
                 raise ApiError(404, "Unknown endpoint.")
@@ -447,6 +451,192 @@ def api_chat(h, _):
     if not msgs:
         raise ApiError(400, "Say something first.")
     h.send_json(200, ai.chat(ENGINE, CFG, msgs, h.owned(u), b.get("deck")))
+
+
+# ---------------- online game rooms (simulator) ----------------
+# Kept in memory: a room holds two seats and one shared game state with a version number.
+# Clients long-poll for new versions and write with optimistic concurrency (409 on a stale base).
+ROOMS = {}
+ROOMS_CV = threading.Condition()
+ROOM_IDLE = 12 * 3600
+ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _room_public(room, seat):
+    return {"code": room["code"], "version": room["version"], "state": room["state"], "seat": seat,
+            "seats": [None if s is None else {"name": s["name"], "deck": s["deck"]} for s in room["seats"]]}
+
+
+def _seat_of(room, token):
+    for i, s in enumerate(room["seats"]):
+        if s and token and hmac.compare_digest(s["token"], token):
+            return i
+    return None
+
+
+def rooms_route(h, method, path):
+    parts = [p for p in path.split("/") if p][2:]  # after api/rooms
+    now = time.time()
+    if method == "POST" and not parts:
+        b = h.body()
+        with ROOMS_CV:
+            for code in [c for c, r in ROOMS.items() if now - r["touched"] > ROOM_IDLE]:
+                ROOMS.pop(code, None)
+            code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
+            while code in ROOMS:
+                code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
+            tok = secrets.token_urlsafe(16)
+            cu = h.current_user()
+            ROOMS[code] = {"code": code, "version": 0, "state": None, "touched": now,
+                           "seats": [{"name": str(b.get("name") or "Player 1")[:24], "deck": b.get("deck"), "token": tok, "uid": cu["id"] if cu else None}, None]}
+        return h.send_json(200, {"code": code, "seat": 0, "token": tok})
+    code = (parts[0] if parts else "").upper()
+    with ROOMS_CV:
+        room = ROOMS.get(code)
+    if not room:
+        raise ApiError(404, "No room with that code. Check it with your friend.")
+    if method == "POST" and len(parts) == 2 and parts[1] == "join":
+        b = h.body()
+        with ROOMS_CV:
+            seat = _seat_of(room, b.get("token"))
+            if seat is None:
+                if room["seats"][1] is not None:
+                    raise ApiError(409, "That room already has two players.")
+                tok = secrets.token_urlsafe(16)
+                cu = h.current_user()
+                room["seats"][1] = {"name": str(b.get("name") or "Player 2")[:24], "deck": b.get("deck"), "token": tok, "uid": cu["id"] if cu else None}
+                seat = 1
+            room["version"] += 1
+            room["touched"] = now
+            ROOMS_CV.notify_all()
+            tok = room["seats"][seat]["token"]
+        return h.send_json(200, {"code": code, "seat": seat, "token": tok})
+    if method == "GET" and len(parts) == 1:
+        q = dict(p.split("=", 1) for p in (urlparse(h.path).query or "").split("&") if "=" in p)
+        seat = _seat_of(room, q.get("token"))
+        if seat is None:
+            raise ApiError(403, "You're not seated in this room.")
+        since = int(q.get("since") or -1)
+        deadline = time.time() + 20
+        with ROOMS_CV:
+            while room["version"] <= since and time.time() < deadline:
+                ROOMS_CV.wait(timeout=max(0.1, deadline - time.time()))
+            room["touched"] = time.time()
+            out = _room_public(room, seat)
+        return h.send_json(200, out)
+    if method == "PUT" and len(parts) == 1:
+        b = h.body()
+        with ROOMS_CV:
+            seat = _seat_of(room, b.get("token"))
+            if seat is None:
+                raise ApiError(403, "You're not seated in this room.")
+            if int(b.get("base", -1)) != room["version"]:
+                return h.send_json(409, {"error": "The game moved on; retrying.", **_room_public(room, seat)})
+            room["state"] = b.get("state")
+            room["version"] += 1
+            room["touched"] = now
+            ROOMS_CV.notify_all()
+            v = room["version"]
+        return h.send_json(200, {"version": v})
+    raise ApiError(404, "Unknown room endpoint.")
+
+
+# ---------------- signed-in lobby: who's online, challenges, games in progress ----------------
+PRESENCE = {}      # user_id -> {"name", "seen"}
+CHALLENGES = {}    # id -> challenge dict
+LOBBY_VER = [0]
+ONLINE_SECS = 45
+
+
+def _bump():
+    LOBBY_VER[0] += 1
+    ROOMS_CV.notify_all()
+
+
+def _lobby_view(u):
+    now = time.time()
+    online = sorted(({"id": uid, "name": p["name"]} for uid, p in PRESENCE.items() if now - p["seen"] < ONLINE_SECS and uid != u["id"]), key=lambda x: x["name"].lower())
+    for cid in [c for c, ch in CHALLENGES.items() if now - ch["created"] > 3600]:
+        CHALLENGES.pop(cid, None)
+    incoming = [{"id": c["id"], "from": c["from_name"], "deck": (c["deck"] or {}).get("name")} for c in CHALLENGES.values() if c["to_id"] == u["id"] and c["status"] == "pending"]
+    outgoing = []
+    for c in CHALLENGES.values():
+        if c["from_id"] != u["id"]:
+            continue
+        o = {"id": c["id"], "to": c["to_name"], "status": c["status"]}
+        if c["status"] == "accepted" and c.get("room") in ROOMS:
+            o["room"] = c["room"]
+            o["token"] = ROOMS[c["room"]]["seats"][0]["token"]
+        outgoing.append(o)
+    games = []
+    for r in ROOMS.values():
+        for i, s in enumerate(r["seats"]):
+            if s and s.get("uid") == u["id"] and not (r["state"] and r["state"].get("winner") is not None):
+                opp = r["seats"][1 - i]
+                games.append({"code": r["code"], "seat": i, "token": s["token"], "opponent": opp["name"] if opp else None,
+                              "turn": (r["state"] or {}).get("turn", 0), "started": r["state"] is not None})
+    return {"version": LOBBY_VER[0], "online": online, "incoming": incoming, "outgoing": outgoing, "games": games}
+
+
+def lobby_route(h, method, path):
+    u = h.require_user()
+    parts = [p for p in path.split("/") if p][1:]  # lobby | challenges[/id/action]
+    now = time.time()
+    if parts == ["lobby"] and method == "GET":
+        q = dict(p.split("=", 1) for p in (urlparse(h.path).query or "").split("&") if "=" in p)
+        since = int(q.get("since") or -1)
+        with ROOMS_CV:
+            was_online = u["id"] in PRESENCE and now - PRESENCE[u["id"]]["seen"] < ONLINE_SECS
+            PRESENCE[u["id"]] = {"name": u["username"], "seen": now}
+            if not was_online:
+                _bump()
+            deadline = time.time() + 20
+            while LOBBY_VER[0] <= since and time.time() < deadline:
+                ROOMS_CV.wait(timeout=max(0.1, deadline - time.time()))
+            PRESENCE[u["id"]]["seen"] = time.time()
+            out = _lobby_view(u)
+        return h.send_json(200, out)
+    if parts == ["challenges"] and method == "POST":
+        b = h.body()
+        to = db().execute("SELECT id, username FROM users WHERE id = ?", (int(b.get("to") or 0),)).fetchone()
+        if not to or to["id"] == u["id"]:
+            raise ApiError(400, "Pick another signed-in player to challenge.")
+        with ROOMS_CV:
+            for c in CHALLENGES.values():
+                if c["from_id"] == u["id"] and c["to_id"] == to["id"] and c["status"] == "pending":
+                    raise ApiError(409, f"You already challenged {to['username']}.")
+            cid = secrets.token_hex(6)
+            CHALLENGES[cid] = {"id": cid, "from_id": u["id"], "from_name": u["username"], "to_id": to["id"], "to_name": to["username"],
+                               "deck": b.get("deck"), "created": now, "status": "pending"}
+            _bump()
+        return h.send_json(200, {"id": cid})
+    if len(parts) == 3 and parts[0] == "challenges" and method == "POST":
+        cid, action = parts[1], parts[2]
+        with ROOMS_CV:
+            c = CHALLENGES.get(cid)
+            if not c:
+                raise ApiError(404, "That challenge is gone.")
+            if action in ("decline", "cancel"):
+                if u["id"] not in (c["to_id"], c["from_id"]):
+                    raise ApiError(403, "Not your challenge.")
+                c["status"] = "declined" if action == "decline" else "cancelled"
+                _bump()
+                return h.send_json(200, {"ok": True})
+            if action == "accept":
+                if c["to_id"] != u["id"] or c["status"] != "pending":
+                    raise ApiError(409, "That challenge can't be accepted any more.")
+                b = h.body()
+                code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
+                while code in ROOMS:
+                    code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
+                t0, t1 = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+                ROOMS[code] = {"code": code, "version": 1, "state": None, "touched": now, "seats": [
+                    {"name": c["from_name"], "deck": c["deck"], "token": t0, "uid": c["from_id"]},
+                    {"name": u["username"], "deck": b.get("deck"), "token": t1, "uid": u["id"]}]}
+                c["status"], c["room"] = "accepted", code
+                _bump()
+                return h.send_json(200, {"code": code, "seat": 1, "token": t1})
+    raise ApiError(404, "Unknown lobby endpoint.")
 
 
 ROUTES = {
