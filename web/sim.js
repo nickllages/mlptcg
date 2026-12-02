@@ -1,4 +1,4 @@
-/* Harmony Deck Lab simulator.
+/* MLPTCG simulator.
    Rules engine (setup, mulligan, Plans, turn steps, Harmony, Exchange, Inspo Boost, Advance Story / Disrupt Plan,
    hand limit, deck-out, win), an effect parser that automates common card text with target picking, and a
    "resolve by hand" prompt for anything it can't parse. Solo (goldfish or both sides) and online rooms. */
@@ -886,7 +886,7 @@ function boardHtml() {
   const reveal = g.reveal && Date.now() - g.reveal.ts < 4500 ? `<div class="reveal"><div class="sc" style="--cw:110px">${art(g.reveal.id)}</div><div><b>${esc(nameOf(g.reveal.seat))} ${g.reveal.pre ? "revealed a Pre-plan" : "played"}</b><div style="font-family:var(--f-display);font-size:18px">${esc(CN(g.reveal.id).name)}</div><p>${esc(txt(CN(g.reveal.id)))}</p></div></div>` : "";
   const roomInfo = NET ? ` · Room <b class="mono">${esc(NET.code)}</b>` : g.goldfish ? " · Practice" : " · Solo";
   return `<div class="sim-full" style="--scale:${SET.size}">
-    <div class="sim-bar"><button class="sbtn sm" data-do="leave">← Leave</button><span class="t">Harmony Deck Lab</span><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span><span class="sp"></span>
+    <div class="sim-bar"><button class="sbtn sm" data-do="leave">← Leave</button><span class="t">MLPTCG</span><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span><span class="sp"></span>
       ${!NET && !g.goldfish ? `<button class="sbtn sm" data-do="flip" title="View the other side">Switch side</button>` : ""}<button class="sbtn sm" data-do="settings">Table &amp; sleeves</button></div>
     <div class="sim-board" style="${bgCss("board", SET.board)}">
       ${sideHtml(opp, true)}
@@ -959,7 +959,7 @@ function lobbyHtml() {
           <label id="l-odeck-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Opponent deck${sel("l-odeck", LOBBY.odeck)}</label>
           <label>Who goes first<select id="l-first"><option value="r">Random (rock-paper-scissors)</option><option value="0">Me</option><option value="1">Opponent</option></select></label>
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
-      ${!H.S.online ? `<div class="pane"><h2>Play a friend</h2><p>Online games run through the Deck Lab server on a PC. Open the app from that PC's address (or its Wi-Fi address on your phone) to challenge friends. Solo and hot-seat games work here.</p></div>` : `<div class="pane"><h2>Play a friend</h2><p>${H.S.me ? "Challenge anyone who's signed in right now, or use a room code." : "Both of you need this app open on a device that can reach the server (same Wi-Fi or Tailscale). Sign in to challenge friends directly."}</p>
+      ${!H.S.online ? `<div class="pane"><h2>Play a friend</h2><p>Online games run through the MLPTCG server on a PC. Open the app from that PC's address (or its Wi-Fi address on your phone) to challenge friends. Solo and hot-seat games work here.</p></div>` : `<div class="pane"><h2>Play a friend</h2><p>${H.S.me ? "Challenge anyone who's signed in right now, or use a room code." : "Both of you need this app open on a device that can reach the server (same Wi-Fi or Tailscale). Sign in to challenge friends directly."}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
           ${H.S.me ? `<div id="l-online">${onlineHtml()}</div>` : ""}
           <label>Your name<input id="l-name" value="${esc(name)}" placeholder="Name shown at the table" ${H.S.me ? "readonly" : ""}></label>

@@ -1,8 +1,8 @@
-# Publishing Harmony Deck Lab on Google Play and the App Store
+# Publishing MLPTCG on Google Play and the App Store
 
-The mobile apps are the full web app bundled inside a native shell (Capacitor 9), so everything works offline: card database with prices, consensus, top decks, deck builder and the simulator. Tapping **Connect to your server** (on the banner) links the app to the Deck Lab server on your PC for accounts, collections, the assistant and online games.
+The mobile apps are the full web app bundled inside a native shell (Capacitor 9), so everything works offline: card database with prices, consensus, top decks, deck builder and the simulator. Tapping **Connect to your server** (on the banner) links the app to the MLPTCG server on your PC for accounts, collections, the assistant and online games.
 
-App ID / bundle ID: `io.github.nickllages.harmonydecklab` · Name: **Harmony Deck Lab** · Version 1.0 (1)
+App ID / bundle ID: `io.github.nickllages.harmonydecklab` · Name: **MLPTCG** · Version 1.0 (1)
 
 > **Licensing risk.** My Little Pony is a Hasbro trademark and the card images belong to Kayou. Both stores reject or remove apps that use other companies' characters or artwork without permission (Apple guideline 5.2.1, Google Play's intellectual property policy). Getting written permission from Kayou/Hasbro is the only reliable way through review. Sideloading the Android APK and sharing it with friends works regardless.
 

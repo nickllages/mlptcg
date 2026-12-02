@@ -1,7 +1,7 @@
-# Harmony Deck Lab launcher.
+# MLPTCG launcher.
 #   -Mode app      open in its own app window (Edge app mode: no tabs or address bar)
 #   -Mode browser  open in your normal web browser
-# Starts the local AI (Ollama) and the Deck Lab server in the background if they aren't running.
+# Starts the local AI (Ollama) and the MLPTCG server in the background if they aren't running.
 # In app mode, closing the window also stops the server, if this launcher started it.
 param([ValidateSet("app", "browser")][string]$Mode = "app")
 $ErrorActionPreference = "SilentlyContinue"
@@ -26,7 +26,7 @@ if (-not (Test-Up)) {
   for ($i = 0; $i -lt 40 -and -not (Test-Up); $i++) { Start-Sleep -Milliseconds 500 }
   if (-not (Test-Up)) {
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("Harmony Deck Lab's server didn't start. See server.log in $root for details.", "Harmony Deck Lab") | Out-Null
+    [System.Windows.MessageBox]::Show("MLPTCG's server didn't start. See server.log in $root for details.", "MLPTCG") | Out-Null
     exit 1
   }
 }

@@ -16,7 +16,7 @@ import urllib.request
 from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-UA = {"User-Agent": "Mozilla/5.0 (Harmony Deck Lab personal price tracker)"}
+UA = {"User-Agent": "Mozilla/5.0 (MLPTCG personal price tracker)"}
 PC_SETS = ["my-little-pony-fantasy-wonderland", "my-little-pony-discord-edition", "my-little-pony-nightmare-night", "my-little-pony-promo"]
 SUNSHINE = "https://www.sunshinegamesonline.com/my-little-pony-kayou-price-guide/"
 ID_RE = r"(?:[A-Z]{2}\d{2}[A-Z]?-[A-Z]+\d+[A-Z]?|PR\d+)"

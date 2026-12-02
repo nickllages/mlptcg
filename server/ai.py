@@ -69,7 +69,7 @@ TOOLS = [
             "owned_only": {"type": "boolean", "description": "Only cards the user owns."}}}}},
     {"type": "function", "function": {
         "name": "app_help",
-        "description": "How to use Harmony Deck Lab itself: screens, buttons, saving, collections, the simulator, playing friends, installing on a phone.",
+        "description": "How to use MLPTCG itself: screens, buttons, saving, collections, the simulator, playing friends, installing on a phone.",
         "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}}}},
 ]
 
@@ -86,7 +86,7 @@ APP_GUIDE = {
     "rules": "How to Play tab: a short rules primer (deck sizes, turn phases, keywords) plus links to full rulings.",
 }
 
-SYSTEM = """You are the deckbuilding assistant inside Harmony Deck Lab, a fan app for the Kayou My Little Pony Trading Card Game.
+SYSTEM = """You are the deckbuilding assistant inside MLPTCG, a fan app for the Kayou My Little Pony Trading Card Game.
 Game basics: a deck is 1 Main Character, a 50-card Main Deck (Characters, Events, Items; max 4 copies per card number),
 a 15-card Scene Deck (Scenes make Harmony; Everyday Scenes are unlimited, others max 4) and a 4-card Story (one title, stages I-IV).
 Players tap Scenes for Harmony to play cards. Characters fight in 3 columns in the Exchange phase by comparing Inspiration.
@@ -104,7 +104,7 @@ Rules for you:
 - When the user wants to build, combine, blend, mix or rework a deck, call plan_deck. Then briefly say which Main Character and Story you picked and why, name the 3-5 most important cards with reasons, and tell them the app will walk them through the rest card by card in the Deck Builder.
 - When the user asks how to do something in the app, call app_help and answer with the exact tab and button names.
 
-About the app (Harmony Deck Lab): tabs are Consensus, Top Decks, Cards, Builder, Collection, Assistant, Play and How to Play.
+About the app (MLPTCG): tabs are Consensus, Top Decks, Cards, Builder, Collection, Assistant, Play and How to Play.
 Sign in at the top right. Decks save to the account when signed in. The Play tab is a full simulator with online challenges.
 """
 

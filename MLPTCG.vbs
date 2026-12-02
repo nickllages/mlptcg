@@ -1,4 +1,4 @@
-' Opens Harmony Deck Lab in its own app window, with no console window.
+' Opens MLPTCG in its own app window, with no console window.
 Set sh = CreateObject("WScript.Shell")
 dir = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
 mode = "app"

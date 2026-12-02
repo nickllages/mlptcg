@@ -1,6 +1,6 @@
 {
-  "name": "Harmony Deck Lab",
-  "short_name": "Deck Lab",
+  "name": "MLPTCG",
+  "short_name": "MLPTCG",
   "description": "Deck builder, card database, tournament decklists and local AI assistant for the Kayou My Little Pony TCG.",
   "id": "./",
   "start_url": "./#consensus",

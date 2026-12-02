@@ -1,4 +1,4 @@
-"""Build the public, static edition of Harmony Deck Lab into ./site for GitHub Pages.
+"""Build the public, static edition of MLPTCG into ./site for GitHub Pages.
 
 Only website files go in (HTML, JS, CSS, card art, icons, card/deck/price data). No server code, no
 database, no config. Without the server the site runs browsing, consensus, top decks, the deck builder
@@ -46,7 +46,7 @@ def main():
         f.write(data_js())
     open(os.path.join(OUT, ".nojekyll"), "w").close()
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as f:
-        f.write("# Harmony Deck Lab (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "
+        f.write("# MLPTCG (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "
                 "for the Kayou My Little Pony Trading Card Game, as a static website.\n\nA fan-made tool, not affiliated with Kayou or Hasbro. "
                 "Card images and text belong to their owners. Deck data from PonyRec and DreamTCG; prices from PriceCharting and Sunshine Games.\n")
     total = sum(os.path.getsize(os.path.join(dp, fn)) for dp, _, fns in os.walk(OUT) if ".git" not in dp for fn in fns)

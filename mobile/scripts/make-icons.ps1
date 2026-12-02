@@ -1,5 +1,5 @@
 # Regenerates every launcher icon and splash image in the Android and iOS projects, at the size of
-# the placeholder Capacitor created, using the Harmony Deck Lab mark (tilted card with "IV").
+# the placeholder Capacitor created, using the MLPTCG mark (tilted card with "IV").
 Add-Type -AssemblyName PresentationCore, WindowsBase
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $accent = [System.Windows.Media.Color]::FromRgb(0xB8, 0x30, 0x6F)

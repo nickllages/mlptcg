@@ -1,4 +1,4 @@
-"""Harmony Deck Lab server.
+"""MLPTCG server.
 
 Serves the web app, a small JSON API, a SQLite database of accounts, decks and card
 collections, and the deckbuilding assistant. Standard library only.
@@ -164,7 +164,7 @@ class ApiError(Exception):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "HarmonyDeckLab/1.0"
+    server_version = "MLPTCG/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -725,10 +725,10 @@ def main():
     try:
         srv = ThreadingHTTPServer((host, port), Handler)
     except OSError:
-        print(f"Harmony Deck Lab is already running on port {port}. Open http://localhost:{port}")
+        print(f"MLPTCG is already running on port {port}. Open http://localhost:{port}")
         return
     srv.daemon_threads = True
-    print("Harmony Deck Lab is running.")
+    print("MLPTCG is running.")
     print(f"  On this PC:      http://localhost:{port}")
     if host == "0.0.0.0":
         for ip in lan_addresses():

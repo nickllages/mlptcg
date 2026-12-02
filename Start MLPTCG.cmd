@@ -1,6 +1,6 @@
 @echo off
-rem Starts the local AI (Ollama) if needed, then the Deck Lab server, then opens the app.
-title Harmony Deck Lab
+rem Starts the local AI (Ollama) if needed, then the MLPTCG server, then opens the app.
+title MLPTCG
 cd /d "%~dp0"
 
 set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"

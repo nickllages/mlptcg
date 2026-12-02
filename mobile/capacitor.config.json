@@ -1,6 +1,6 @@
 {
   "appId": "io.github.nickllages.harmonydecklab",
-  "appName": "Harmony Deck Lab",
+  "appName": "MLPTCG",
   "webDir": "www",
   "server": {
     "androidScheme": "https",

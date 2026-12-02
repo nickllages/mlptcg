@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Harmony Deck Lab</string>
+        <string>MLPTCG</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -56,7 +56,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Harmony Deck Lab connects to the Deck Lab server on your PC for your account, collection, the assistant and online games.</string>
+	<string>MLPTCG connects to the MLPTCG server on your PC for your account, collection, the assistant and online games.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

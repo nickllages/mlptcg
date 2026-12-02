@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Harmony Deck Lab</string>
-    <string name="title_activity_main">Harmony Deck Lab</string>
+    <string name="app_name">MLPTCG</string>
+    <string name="title_activity_main">MLPTCG</string>
     <string name="package_name">io.github.nickllages.harmonydecklab</string>
     <string name="custom_url_scheme">io.github.nickllages.harmonydecklab</string>
 </resources>

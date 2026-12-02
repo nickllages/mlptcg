@@ -1,4 +1,4 @@
-# Harmony Deck Lab
+# MLPTCG
 
 A deck builder, card database, tournament decklist browser, per-archetype card consensus and local AI assistant for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
 
@@ -29,12 +29,12 @@ Online games live in the server's memory: restarting the server ends them.
 
 Two shortcuts on the Desktop and in the Start Menu:
 
-- **Harmony Deck Lab** opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server and local AI start hidden in the background, and closing the window stops the server if that shortcut started it.
-- **Harmony Deck Lab (Browser)** opens it as a website in your normal browser.
+- **MLPTCG** opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server and local AI start hidden in the background, and closing the window stops the server if that shortcut started it.
+- **MLPTCG (Browser)** opens it as a website in your normal browser.
 
-Both run `launch.ps1` through `Harmony Deck Lab.vbs`. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
+Both run `launch.ps1` through `MLPTCG.vbs`. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
 
-**`Start Deck Lab.cmd`** still runs the server in a visible console window if you prefer. The console prints:
+**`Start MLPTCG.cmd`** still runs the server in a visible console window if you prefer. The console prints:
 - the address for other devices on your Wi-Fi (e.g. `http://192.168.1.20:8765`). Windows may ask to allow Python through the firewall the first time; allow it on private networks.
 - the **invite code** friends need to create an account. The first account created needs no code and becomes the admin.
 

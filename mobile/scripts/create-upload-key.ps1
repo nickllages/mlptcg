@@ -1,4 +1,4 @@
-# Creates the private "upload key" that signs Harmony Deck Lab for Google Play.
+# Creates the private "upload key" that signs MLPTCG for Google Play.
 # You choose the password; keytool asks for it below. Keep the .jks file and password safe:
 # losing them means asking Google to reset your upload key. Neither file goes to GitHub.
 $ErrorActionPreference = "Stop"

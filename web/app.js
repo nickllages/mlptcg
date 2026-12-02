@@ -1,4 +1,4 @@
-/* Harmony Deck Lab front end. Talks to the local server at /api; still usable read-only when the server is unreachable. */
+/* MLPTCG front end. Talks to the local server at /api; still usable read-only when the server is unreachable. */
 (function () {
 "use strict";
 const D = window.MLP_DATA || {cards: [], decks: [], sprites: {}, built: ""};
@@ -126,7 +126,7 @@ for (const d of DECKS) for (const zm of [d.mainM, d.sceneM, d.storyM]) for (cons
 const S = {online: false, me: null, own: {}, decks: lsGet("hdl-local-decks", []), ai: null, invite: null};
 const STATIC_SITE = /\.github\.io$/i.test(location.hostname);
 /* Server address: empty = same place the page came from (the PC app). The phone apps and the online edition
-   can point at a Deck Lab server on your Wi-Fi or Tailscale; they then sign in with a token instead of a cookie. */
+   can point at an MLPTCG server on your Wi-Fi or Tailscale; they then sign in with a token instead of a cookie. */
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const apiBase = () => { const s = lsGet("hdl-server", ""); return s ? s.replace(/\/?$/, "/") : ""; };
 const authHeaders = () => { const t = apiBase() ? lsGet("hdl-token", "") : ""; return t ? {"Authorization": "Bearer " + t} : {}; };
@@ -155,7 +155,7 @@ async function refreshAccount() {
   } catch { S.online = false; S.me = null; S.ai = null; }
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
-    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of Harmony Deck Lab. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Accounts, collections, the AI assistant and playing friends need a Deck Lab server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
+    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Accounts, collections, the AI assistant and playing friends need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
     $("#connect-btn").onclick = showConnect;
   }
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
@@ -709,8 +709,8 @@ const OS = {q: "", type: "", set: "", show: "all"}; let oLimit = 80;
 function renderCollection() {
   if (!S.me) {
     $("#o-body").hidden = true;
-    $("#o-gate").innerHTML = S.online ? `<div class="signin-card"><h2>Sign in to track your cards</h2><p class="muted">Your collection is stored in the Deck Lab database on the PC running the server, under your own account.</p><button class="btn primary" id="o-signin">Sign in or create an account</button></div>`
-      : `<div class="signin-card"><h2>The server isn't reachable</h2><p class="muted">Collections live in the Deck Lab database. Start the server on the host PC, then reload.</p></div>`;
+    $("#o-gate").innerHTML = S.online ? `<div class="signin-card"><h2>Sign in to track your cards</h2><p class="muted">Your collection is stored in the MLPTCG database on the PC running the server, under your own account.</p><button class="btn primary" id="o-signin">Sign in or create an account</button></div>`
+      : `<div class="signin-card"><h2>The server isn't reachable</h2><p class="muted">Collections live in the MLPTCG database. Start the server on the host PC, then reload.</p></div>`;
     const b = $("#o-signin"); if (b) b.onclick = () => showAuth();
     return;
   }
@@ -776,14 +776,14 @@ function renderChat(typing) {
 }
 function renderAssistant() {
   const st = $("#a-status");
-  if (!S.online) st.innerHTML = `<i></i><span>Server offline: the assistant needs the Deck Lab server.</span>`;
+  if (!S.online) st.innerHTML = `<i></i><span>Server offline: the assistant needs the MLPTCG server.</span>`;
   else st.innerHTML = `<i class="${S.ai && S.ai.ready ? "on" : ""}"></i><span>${S.ai && S.ai.ready ? "Local AI ready: " + esc(S.ai.model) : esc((S.ai && S.ai.message) || "Built-in helper")}</span>`;
   renderChat();
 }
 let chatBusy = false;
 async function sendChat(text) {
   text = (text || "").trim(); if (!text || chatBusy) return;
-  if (!S.online) return toast("The assistant needs the Deck Lab server running");
+  if (!S.online) return toast("The assistant needs the MLPTCG server running");
   const inBuilder = !$("#v-builder").hidden;
   CHAT.push({role: "user", content: text}); $("#a-in").value = ""; chatBusy = true; $("#a-send").disabled = true;
   if (inBuilder) renderCoach(); else renderChat(true);
@@ -886,7 +886,7 @@ function renderCoach() {
   w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="muted" style="font-size:11px">${S.online ? (aiOn ? "Local AI" : "Built-in helper") : "Server offline"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
     <div class="cw-body">${COACH ? coachStepHtml() : `<p style="font-size:13px;margin:0 0 6px">I can build a deck with you card by card, rework your open deck, or explain how anything in the app works.</p><div class="chips cw-chips"><button>Combine a Hearth's Warming Eve deck with a Rarity plan control deck</button><button>Rework my open deck to be more aggressive</button><button>Build a Nightmare Night Fluttershy deck with tokens</button><button>How do I save and share a deck?</button></div>`}
       <div class="cw-log" id="cw-log">${recent.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` : `<div class="msg bot">${mdLite(m.content)}</div>`).join("")}${chatBusy ? `<div class="typing">Thinking…</div>` : ""}</div></div>
-    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.online ? "Ask or describe the deck you want…" : "The assistant needs the Deck Lab server"}" ${S.online ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
+    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.online ? "Ask or describe the deck you want…" : "The assistant needs the MLPTCG server"}" ${S.online ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
   const lg = $("#cw-log"); if (lg) lg.scrollTop = lg.scrollHeight;
   $("#cw-form").onsubmit = e => { e.preventDefault(); const v = $("#cw-in").value; $("#cw-in").value = ""; sendChat(v); };
 }
@@ -904,7 +904,7 @@ document.addEventListener("click", e => {
 /* ================= Connect to a server (phone apps / online edition) ================= */
 function showConnect() {
   const cur = lsGet("hdl-server", "");
-  openModal(`<h2 style="font-size:18px">Connect to your Deck Lab server</h2>
+  openModal(`<h2 style="font-size:18px">Connect to your MLPTCG server</h2>
     <p class="muted" style="font-size:13px">Use the address shown in the PC app's account menu, like <span class="mono">http://192.168.0.170:8765</span> on the same Wi-Fi, or a Tailscale address when you're away.${STATIC_SITE ? " Browsers only allow https addresses from this website; plain http works in the phone apps." : ""}</p>
     <form class="form" id="cn-form"><label>Server address<input id="cn-url" value="${esc(cur)}" placeholder="http://192.168.0.170:8765" inputmode="url" autocomplete="off"></label>
     <div class="err" id="cn-err"></div>
@@ -920,7 +920,7 @@ function showConnect() {
       if (!r.ok) throw new Error("status " + r.status);
       lsSet("hdl-server", u); if (u !== cur) lsSet("hdl-token", "");
       closeLayer(); await refreshAccount(); route(); toast("Connected. Sign in at the top right.");
-    } catch (er) { $("#cn-err").textContent = "Couldn't reach a Deck Lab server there. Check the address, that the PC app is running, and that your phone is on the same network."; $("#cn-go").disabled = false; }
+    } catch (er) { $("#cn-err").textContent = "Couldn't reach an MLPTCG server there. Check the address, that the PC app is running, and that your phone is on the same network."; $("#cn-go").disabled = false; }
   };
 }
 
