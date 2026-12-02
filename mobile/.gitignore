@@ -1,0 +1,16 @@
+node_modules/
+# Generated from ../site by scripts/copy-web.js
+www/
+# Signing secrets and machine-specific paths
+android/keystore.properties
+android/local.properties
+*.jks
+*.keystore
+# Build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+ios/App/build/
+ios/App/DerivedData/
+dist/

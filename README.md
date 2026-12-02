@@ -111,3 +111,7 @@ scripts/collect/   data collection scripts (PowerShell)
 ```
 
 A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belong to their owners.
+
+## Mobile apps (Android and iOS)
+
+`mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.harmonydecklab`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). A ready-to-install test APK is written to `mobile/dist/`.

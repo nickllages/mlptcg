@@ -125,8 +125,14 @@ for (const d of DECKS) for (const zm of [d.mainM, d.sceneM, d.storyM]) for (cons
 /* ================= Server, account and collection ================= */
 const S = {online: false, me: null, own: {}, decks: lsGet("hdl-local-decks", []), ai: null, invite: null};
 const STATIC_SITE = /\.github\.io$/i.test(location.hostname);
+/* Server address: empty = same place the page came from (the PC app). The phone apps and the online edition
+   can point at a Deck Lab server on your Wi-Fi or Tailscale; they then sign in with a token instead of a cookie. */
+const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const apiBase = () => { const s = lsGet("hdl-server", ""); return s ? s.replace(/\/?$/, "/") : ""; };
+const authHeaders = () => { const t = apiBase() ? lsGet("hdl-token", "") : ""; return t ? {"Authorization": "Bearer " + t} : {}; };
 async function api(method, path, body) {
-  const r = await fetch("api" + path, {method, credentials: "same-origin", headers: body ? {"Content-Type": "application/json"} : {}, body: body ? JSON.stringify(body) : undefined});
+  const base = apiBase();
+  const r = await fetch(base + "api" + path, {method, credentials: base ? "omit" : "same-origin", headers: Object.assign(body ? {"Content-Type": "application/json"} : {}, authHeaders()), body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
   if (!r.ok) { const e = new Error(j.error || `Request failed (${r.status})`); e.status = r.status; throw e; }
   return j;
@@ -148,7 +154,10 @@ async function refreshAccount() {
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
   } catch { S.online = false; S.me = null; S.ai = null; }
   $("#offline").hidden = S.online;
-  if (!S.online && STATIC_SITE) $("#offline").textContent = "This is the online edition of Harmony Deck Lab. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser. Accounts, collections, the AI assistant and playing friends need the Deck Lab app running on a PC.";
+  if (!S.online && (STATIC_SITE || IS_NATIVE)) {
+    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of Harmony Deck Lab. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Accounts, collections, the AI assistant and playing friends need a Deck Lab server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
+    $("#connect-btn").onclick = showConnect;
+  }
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
   const ub = $("#userbtn");
   ub.textContent = S.me ? S.me.username : (S.online ? "Sign in" : "Offline");
@@ -892,6 +901,29 @@ document.addEventListener("click", e => {
   const chip = e.target.closest(".cw-chips button"); if (chip) sendChat(chip.textContent);
 });
 
+/* ================= Connect to a server (phone apps / online edition) ================= */
+function showConnect() {
+  const cur = lsGet("hdl-server", "");
+  openModal(`<h2 style="font-size:18px">Connect to your Deck Lab server</h2>
+    <p class="muted" style="font-size:13px">Use the address shown in the PC app's account menu, like <span class="mono">http://192.168.0.170:8765</span> on the same Wi-Fi, or a Tailscale address when you're away.${STATIC_SITE ? " Browsers only allow https addresses from this website; plain http works in the phone apps." : ""}</p>
+    <form class="form" id="cn-form"><label>Server address<input id="cn-url" value="${esc(cur)}" placeholder="http://192.168.0.170:8765" inputmode="url" autocomplete="off"></label>
+    <div class="err" id="cn-err"></div>
+    <div class="btnrow">${cur ? `<button type="button" class="btn" id="cn-clear">Disconnect</button>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="cn-go">Connect</button></div></form>`);
+  const clear = $("#cn-clear"); if (clear) clear.onclick = async () => { lsSet("hdl-server", ""); lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); route(); toast("Disconnected"); };
+  $("#cn-form").onsubmit = async e => {
+    e.preventDefault();
+    let u = ($("#cn-url").value || "").trim(); if (!u) return;
+    if (!/^https?:\/\//i.test(u)) u = "http://" + u;
+    $("#cn-go").disabled = true; $("#cn-err").textContent = "Checking…";
+    try {
+      const r = await fetch(u.replace(/\/?$/, "/") + "api/status", {credentials: "omit"});
+      if (!r.ok) throw new Error("status " + r.status);
+      lsSet("hdl-server", u); if (u !== cur) lsSet("hdl-token", "");
+      closeLayer(); await refreshAccount(); route(); toast("Connected. Sign in at the top right.");
+    } catch (er) { $("#cn-err").textContent = "Couldn't reach a Deck Lab server there. Check the address, that the PC app is running, and that your phone is on the same network."; $("#cn-go").disabled = false; }
+  };
+}
+
 /* ================= Account ================= */
 function showAuth(mode) {
   mode = mode || "in";
@@ -909,7 +941,8 @@ function showAuth(mode) {
   $("#au-form").onsubmit = async e => {
     e.preventDefault(); $("#au-err").textContent = ""; $("#au-go").disabled = true;
     try {
-      await api("POST", mode === "in" ? "/login" : "/register", {username: $("#au-u").value, password: $("#au-p").value, invite: mode === "up" ? $("#au-inv").value : undefined});
+      const res = await api("POST", mode === "in" ? "/login" : "/register", {username: $("#au-u").value, password: $("#au-p").value, invite: mode === "up" ? $("#au-inv").value : undefined});
+      if (res.token && apiBase()) lsSet("hdl-token", res.token);
       const local = lsGet("hdl-local-decks", []);
       await refreshAccount();
       for (const d of local) if (!S.decks.some(x => x.id === d.id)) { try { const r = await api("PUT", "/decks/" + encodeURIComponent(d.id), d); S.decks.push(r.deck); } catch {} }
@@ -928,8 +961,8 @@ function showAccount() {
       <div class="err" id="pw-err"></div>
       <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
-  $("#pw-form").onsubmit = async e => { e.preventDefault(); try { await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
-  $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
+  $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
+  $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
 }
 $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
 
@@ -937,7 +970,7 @@ $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? 
 const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules"];
 const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
   play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}};
-window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet,
+window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders,
   getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
   route: () => route()};
 function route() {

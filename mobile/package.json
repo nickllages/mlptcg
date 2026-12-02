@@ -1,0 +1,23 @@
+{
+  "name": "harmony-deck-lab-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Harmony Deck Lab for Android and iOS (Capacitor wrapper around the web app)",
+  "scripts": {
+    "web": "python ../scripts/build_site.py && node scripts/copy-web.js",
+    "sync": "npm run web && npx cap sync",
+    "android:debug": "npm run sync && cd android && gradlew.bat assembleDebug",
+    "android:bundle": "npm run sync && cd android && gradlew.bat bundleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  }
+}

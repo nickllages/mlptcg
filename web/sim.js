@@ -690,7 +690,8 @@ function finishSetup(g) {
 
 /* ================= Commit / network ================= */
 async function net(method, path, body) {
-  const r = await fetch("api" + path, {method, credentials: "same-origin", headers: body ? {"Content-Type": "application/json"} : {}, body: body ? JSON.stringify(body) : undefined});
+  const base = H.apiBase ? H.apiBase() : "";
+  const r = await fetch(base + "api" + path, {method, credentials: base ? "omit" : "same-origin", headers: Object.assign(body ? {"Content-Type": "application/json"} : {}, H.authHeaders ? H.authHeaders() : {}), body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
   return {status: r.status, json: j};
 }

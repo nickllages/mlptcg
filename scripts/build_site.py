@@ -15,7 +15,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB, DATA, OUT = os.path.join(ROOT, "web"), os.path.join(ROOT, "data"), os.path.join(ROOT, "site")
-FILES = ["index.html", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "manifest.webmanifest"]
+FILES = ["index.html", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "manifest.webmanifest", "privacy.html"]
 DIRS = ["icons", "sprites"]
 
 

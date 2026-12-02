@@ -35,6 +35,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".webmanifest": "application/manifest+json", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml",
         ".css": "text/css; charset=utf-8", ".ico": "image/x-icon", ".csv": "text/csv; charset=utf-8"}
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,24}$")
+APP_ORIGINS = {"capacitor://localhost", "https://localhost", "http://localhost", "ionic://localhost"}
 
 
 # ---------------- config ----------------
@@ -171,12 +172,33 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
     # ---- helpers ----
+    def app_origin(self):
+        """The mobile apps (Capacitor) load from these origins and sign in with a bearer token, not a cookie."""
+        o = self.headers.get("Origin") or ""
+        return o if o in APP_ORIGINS else None
+
+    def cors_headers(self):
+        o = self.app_origin()
+        if o:
+            self.send_header("Access-Control-Allow-Origin", o)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Max-Age", "600")
+
+    def do_OPTIONS(self):
+        self.send_response(204 if self.app_origin() else 403)
+        self.cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def send_json(self, status, obj, extra_headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.cors_headers()
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -197,6 +219,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "Invalid JSON.")
 
     def session_token(self):
+        auth = self.headers.get("Authorization") or ""
+        if auth.startswith("Bearer ") and len(auth) > 20:
+            return auth[7:].strip()
         c = cookies.SimpleCookie(self.headers.get("Cookie") or "")
         m = c.get("hdl_session")
         return m.value if m else None
@@ -226,7 +251,11 @@ class Handler(BaseHTTPRequestHandler):
         db().execute("INSERT INTO sessions VALUES (?,?,?)", (token_hash(tok), user_id, time.time() + SESSION_DAYS * 86400))
         db().execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
         db().commit()
+        self._new_token = tok  # handed to the mobile apps in the JSON body; browsers only get the HttpOnly cookie
         return {"Set-Cookie": f"hdl_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_DAYS * 86400}"}
+
+    def token_for_app(self):
+        return getattr(self, "_new_token", None) if self.app_origin() else None
 
     # ---- static files ----
     def serve_static(self, path):
@@ -275,7 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if method != "GET":
                 origin = self.headers.get("Origin")
-                if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                token_auth = (self.headers.get("Authorization") or "").startswith("Bearer ")
+                if origin and urlparse(origin).netloc != self.headers.get("Host") and not (self.app_origin() and (token_auth or path in ("/api/login", "/api/register"))):
                     raise ApiError(403, "Cross-site request refused.")
             if path == "/api/rooms" or path.startswith("/api/rooms/"):
                 return rooms_route(self, method, path)
@@ -321,7 +351,7 @@ def api_register(h, _):
         raise ApiError(409, "That username is taken.")
     db().commit()
     hdr = h.start_session(cur.lastrowid)
-    h.send_json(200, {"user": {"id": cur.lastrowid, "username": name, "is_admin": 1 if first else 0}}, hdr)
+    h.send_json(200, {"user": {"id": cur.lastrowid, "username": name, "is_admin": 1 if first else 0}, "token": h.token_for_app()}, hdr)
 
 
 def api_login(h, _):
@@ -340,7 +370,8 @@ def api_login(h, _):
     note_fail(key, ok)
     if not ok:
         raise ApiError(401, "Wrong username or password.")
-    h.send_json(200, {"user": {"id": row["id"], "username": row["username"], "is_admin": row["is_admin"]}}, h.start_session(row["id"]))
+    hdr = h.start_session(row["id"])
+    h.send_json(200, {"user": {"id": row["id"], "username": row["username"], "is_admin": row["is_admin"]}, "token": h.token_for_app()}, hdr)
 
 
 def api_logout(h, _):
@@ -363,7 +394,8 @@ def api_password(h, _):
     db().execute("UPDATE users SET pw_hash=?, pw_salt=?, pw_rounds=? WHERE id=?", (hsh, salt, rounds, u["id"]))
     db().execute("DELETE FROM sessions WHERE user_id = ?", (u["id"],))
     db().commit()
-    h.send_json(200, {"ok": True}, h.start_session(u["id"]))
+    hdr = h.start_session(u["id"])
+    h.send_json(200, {"ok": True, "token": h.token_for_app()}, hdr)
 
 
 def clean_deck(b):
