@@ -1,4 +1,4 @@
-package io.github.nickllages.harmonydecklab;
+package io.github.nickllages.mlptcg;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

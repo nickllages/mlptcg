@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">MLPTCG</string>
     <string name="title_activity_main">MLPTCG</string>
-    <string name="package_name">io.github.nickllages.harmonydecklab</string>
-    <string name="custom_url_scheme">io.github.nickllages.harmonydecklab</string>
+    <string name="package_name">io.github.nickllages.mlptcg</string>
+    <string name="custom_url_scheme">io.github.nickllages.mlptcg</string>
 </resources>

@@ -3,7 +3,7 @@
 # losing them means asking Google to reset your upload key. Neither file goes to GitHub.
 $ErrorActionPreference = "Stop"
 $mobile = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$keyDir = Join-Path $env:USERPROFILE "HarmonyDeckLab-signing"
+$keyDir = Join-Path $env:USERPROFILE "MLPTCG-signing"
 New-Item -ItemType Directory -Force $keyDir | Out-Null
 $jks = Join-Path $keyDir "upload-key.jks"
 if (Test-Path $jks) { Write-Host "An upload key already exists at $jks"; exit 0 }

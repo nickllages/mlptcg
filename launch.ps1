@@ -39,7 +39,7 @@ $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$en
 if (-not $edge) { Start-Process $url; exit 0 }   # no Edge/Chrome: fall back to the default browser
 
 # A dedicated profile keeps the app window separate from your normal browsing (own window, own taskbar entry).
-$profile = Join-Path $env:LOCALAPPDATA "HarmonyDeckLab\AppWindow"
+$profile = Join-Path $env:LOCALAPPDATA "MLPTCG\AppWindow"
 New-Item -ItemType Directory -Force $profile | Out-Null
 $win = Start-Process $edge -PassThru -ArgumentList @("--app=$url", "--user-data-dir=`"$profile`"", "--window-size=1440,920",
         "--no-first-run", "--no-default-browser-check", "--disable-features=msEdgeSidebarV2,msHubApps")

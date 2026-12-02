@@ -66,7 +66,7 @@ Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_sig
 
 ## Online edition (GitHub Pages)
 
-A public, read-only edition runs at **https://nickllages.github.io/harmony-deck-lab-site/** (repo `nickllages/harmony-deck-lab-site`, separate from this private one). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
+A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, separate from this private one). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
 
 To update it after changing the app or data:
 
@@ -114,4 +114,4 @@ A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belon
 
 ## Mobile apps (Android and iOS)
 
-`mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.harmonydecklab`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). A ready-to-install test APK is written to `mobile/dist/`.
+`mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.mlptcg`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). A ready-to-install test APK is written to `mobile/dist/`.
