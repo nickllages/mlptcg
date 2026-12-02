@@ -17,22 +17,39 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&family=JetBrains+Mono:wght@500&display=swap">
 <style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}[hidden]{display:none!important}img{max-width:100%}</style>
+<script>try{var t=JSON.parse(localStorage.getItem("hdl-theme")||'"system"');if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
   <div class="wrap">
     <div class="brand"><span class="mark">IV</span>MLPTCG</div>
-    <nav class="tabs" aria-label="Views">
-      <a href="#consensus" data-view="consensus">Consensus</a>
-      <a href="#decks" data-view="decks">Top Decks</a>
-      <a href="#cards" data-view="cards">Cards</a>
-      <a href="#builder" data-view="builder">Builder</a>
-      <a href="#collection" data-view="collection">Collection</a>
-      <a href="#assistant" data-view="assistant">Assistant</a>
-      <a href="#play" data-view="play">Play</a>
-      <a href="#rules" data-view="rules">How to Play</a>
+    <nav class="menu" aria-label="Main">
+      <div class="mi" data-views="consensus decks">
+        <button class="mbtn" aria-haspopup="true" aria-expanded="false">Decks <span class="caret" aria-hidden="true">▾</span></button>
+        <div class="drop" role="menu">
+          <a href="#consensus" data-view="consensus" role="menuitem"><b>Consensus</b><small>Most played cards per archetype</small></a>
+          <a href="#decks" data-view="decks" role="menuitem"><b>Top Decks</b><small>Tournament results and community lists</small></a>
+        </div>
+      </div>
+      <div class="mi" data-views="cards collection">
+        <button class="mbtn" aria-haspopup="true" aria-expanded="false">Cards <span class="caret" aria-hidden="true">▾</span></button>
+        <div class="drop" role="menu">
+          <a href="#cards" data-view="cards" role="menuitem"><b>Card database</b><small>Search every card, with prices</small></a>
+          <a href="#collection" data-view="collection" role="menuitem"><b>My collection</b><small>Track the cards you own</small></a>
+        </div>
+      </div>
+      <div class="mi" data-views="builder assistant">
+        <button class="mbtn" aria-haspopup="true" aria-expanded="false">Build <span class="caret" aria-hidden="true">▾</span></button>
+        <div class="drop" role="menu">
+          <a href="#builder" data-view="builder" role="menuitem"><b>Deck builder</b><small>Build, check and save decks</small></a>
+          <a href="#assistant" data-view="assistant" role="menuitem"><b>Assistant</b><small>Ask the local AI for help</small></a>
+        </div>
+      </div>
+      <div class="mi" data-views="play"><a class="mbtn" href="#play" data-view="play">Play</a></div>
+      <div class="mi" data-views="rules"><a class="mbtn" href="#rules" data-view="rules">How to Play</a></div>
     </nav>
+    <button class="themebtn" id="themebtn" aria-label="Colour theme" title="Colour theme"></button>
     <button class="userbtn" id="userbtn">Sign in</button>
   </div>
 </header>

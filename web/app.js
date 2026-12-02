@@ -966,6 +966,27 @@ function showAccount() {
 }
 $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
 
+/* ================= Main menu dropdowns and colour theme ================= */
+function closeMenus(except) { $$(".menu .mi.open").forEach(mi => { if (mi !== except) { mi.classList.remove("open"); const b = $(".mbtn", mi); if (b) b.setAttribute("aria-expanded", "false"); } }); }
+document.addEventListener("click", e => {
+  const btn = e.target.closest(".menu button.mbtn");
+  if (btn) { const mi = btn.parentElement; const open = !mi.classList.contains("open"); closeMenus(mi); mi.classList.toggle("open", open); btn.setAttribute("aria-expanded", String(open)); if (open) { const first = $(".drop a", mi); if (first && e.detail === 0) first.focus(); } return; }
+  if (!e.target.closest(".menu .drop")) closeMenus();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
+const THEMES = ["system", "dark", "light"];
+const THEME_LABEL = {system: "◐ Auto", dark: "☾ Dark", light: "☀ Light"};
+function applyTheme(t) {
+  if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const b = $("#themebtn"); if (b) { b.textContent = THEME_LABEL[t]; b.title = `Colour theme: ${t === "system" ? "follows your device" : t}. Click to change.`; }
+  const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const meta = $('meta[name="theme-color"]'); if (meta) meta.content = dark ? "#141018" : "#B8306F";
+}
+let THEME = lsGet("hdl-theme", "system"); if (!THEMES.includes(THEME)) THEME = "system";
+applyTheme(THEME);
+$("#themebtn").addEventListener("click", () => { THEME = THEMES[(THEMES.indexOf(THEME) + 1) % THEMES.length]; lsSet("hdl-theme", THEME); applyTheme(THEME); toast(THEME === "system" ? "Theme follows your device" : `${THEME[0].toUpperCase() + THEME.slice(1)} mode`); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(THEME));
+
 /* ================= Routing & start ================= */
 const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules"];
 const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
@@ -977,7 +998,8 @@ function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "consensus";
   for (const x of VIEWS) $("#v-" + x).hidden = x !== v;
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
-  $$(".tabs a").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  $$(".menu a[data-view]").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  $$(".menu .mi").forEach(mi => { mi.classList.toggle("active", mi.dataset.views.split(" ").includes(v)); closeMenus(); });
   RENDER[v]();
   renderCoach();
 }

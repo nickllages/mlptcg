@@ -100,6 +100,12 @@ def init_db():
         qty INTEGER NOT NULL CHECK (qty >= 0),
         PRIMARY KEY (user_id, card)
     );
+    CREATE TABLE IF NOT EXISTS prefs (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (user_id, key)
+    );
     """)
     c.commit()
     c.close()
@@ -327,6 +333,8 @@ def api_status(h, _):
     u = h.current_user()
     admin = bool(u and u["is_admin"])
     lan = [f"http://{ip}:{h.server.server_address[1]}" for ip in lan_addresses()] if admin and CFG["host"] == "0.0.0.0" else []
+    if u:
+        u["prefs"] = user_prefs(u["id"])
     h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
                       "invite_code": CFG["invite_code"] if admin else None, "lan": lan})
 
@@ -464,6 +472,44 @@ def api_collection_put(h, _):
             db().execute("INSERT INTO collection VALUES (?,?,?) ON CONFLICT(user_id, card) DO UPDATE SET qty = excluded.qty", (u["id"], k, q))
     db().commit()
     h.send_json(200, {"collection": h.owned(u)})
+
+
+# Small per-account settings that follow the user to new devices (e.g. sim tutorial finished).
+PREF_KEYS = {"sim_tutorial_done", "sim_settings", "theme"}
+
+
+def user_prefs(uid):
+    out = {}
+    for r in db().execute("SELECT key, value FROM prefs WHERE user_id = ?", (uid,)):
+        try:
+            out[r["key"]] = json.loads(r["value"])
+        except ValueError:
+            pass
+    return out
+
+
+def api_prefs_get(h, _):
+    u = h.require_user()
+    h.send_json(200, {"prefs": user_prefs(u["id"])})
+
+
+def api_prefs_put(h, _):
+    """Body: {"set": {key: value}} with keys from PREF_KEYS; null removes a key."""
+    u = h.require_user()
+    items = h.body().get("set") or {}
+    for k, v in items.items():
+        if k not in PREF_KEYS:
+            continue
+        if v is None:
+            db().execute("DELETE FROM prefs WHERE user_id = ? AND key = ?", (u["id"], k))
+            continue
+        val = json.dumps(v)
+        if len(val) > 4000:
+            raise ApiError(400, "That setting is too large.")
+        db().execute("INSERT INTO prefs VALUES (?,?,?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+                     (u["id"], k, val))
+    db().commit()
+    h.send_json(200, {"prefs": user_prefs(u["id"])})
 
 
 def api_buildable(h, _):
@@ -686,6 +732,8 @@ ROUTES = {
     ("GET", "/api/collection"): api_collection_get,
     ("PUT", "/api/collection"): api_collection_put,
     ("GET", "/api/buildable"): api_buildable,
+    ("GET", "/api/prefs"): api_prefs_get,
+    ("PUT", "/api/prefs"): api_prefs_put,
     ("POST", "/api/tool/:id"): api_tool,
     ("POST", "/api/chat"): api_chat,
 }

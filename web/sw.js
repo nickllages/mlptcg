@@ -1,7 +1,7 @@
 /* Offline support: card art is cached after first view; the page and card data refresh from the
    server when it's reachable and fall back to the cached copy when it isn't. API calls are never cached.
    Paths are relative to the worker's scope so the app also works from a sub-path (GitHub Pages). */
-const VERSION = "hdl-v3";
+const VERSION = "hdl-v4";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "data.js", "sim.js", "sim.css", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", e => {

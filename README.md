@@ -27,12 +27,7 @@ Online games live in the server's memory: restarting the server ends them.
 
 ## Running it
 
-Two shortcuts on the Desktop and in the Start Menu:
-
-- **MLPTCG** opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server and local AI start hidden in the background, and closing the window stops the server if that shortcut started it.
-- **MLPTCG (Browser)** opens it as a website in your normal browser.
-
-Both run `launch.ps1` through `MLPTCG.vbs`. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
+The **MLPTCG** shortcut on the Desktop and in the Start Menu opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server and local AI start hidden in the background, and closing the window stops the server if that shortcut started it. It runs `launch.ps1` through `MLPTCG.vbs`; `MLPTCG.vbs browser` opens it in your normal browser instead, if you ever want that. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
 
 **`Start MLPTCG.cmd`** still runs the server in a visible console window if you prefer. The console prints:
 - the address for other devices on your Wi-Fi (e.g. `http://192.168.1.20:8765`). Windows may ask to allow Python through the firewall the first time; allow it on private networks.
