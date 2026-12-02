@@ -59,7 +59,32 @@ TOOLS = [
         "name": "analyze_current_deck",
         "description": "Check the deck the user has open in the builder: rule problems, curve, roles, missing staples, unusual picks, and cards they don't own.",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "plan_deck",
+        "description": "Plan a new deck by combining or modifying existing decks with a twist, e.g. combine a Hearth's Warming Eve deck with a Rarity plan-control deck, or rework the user's current deck to be more aggressive. Returns the Main Character, Story, and a ranked card-by-card list with reasons. The app then walks the user through it card by card in the Deck Builder.",
+        "parameters": {"type": "object", "properties": {
+            "sources": {"type": "array", "items": {"type": "string"}, "description": "What to combine: Main Characters (Rarity), themes (Hearth's Warming Eve, Nightmare Night, Pet), 'Rarity · Hearth's Warming Eve', or 'my deck' for the deck open in the builder."},
+            "strategy": {"type": "string", "description": "The twist or play style, e.g. 'plan control', 'aggro', 'removal', 'tokens', 'items'."},
+            "main_character": {"type": "string", "description": "Main Character to use if the user named one (e.g. Rarity)."},
+            "owned_only": {"type": "boolean", "description": "Only cards the user owns."}}}}},
+    {"type": "function", "function": {
+        "name": "app_help",
+        "description": "How to use Harmony Deck Lab itself: screens, buttons, saving, collections, the simulator, playing friends, installing on a phone.",
+        "parameters": {"type": "object", "properties": {"topic": {"type": "string"}}}}},
 ]
+
+APP_GUIDE = {
+    "consensus": "Consensus tab: type in the search box to pick an archetype (Main Character like Rarity, theme like Hearth's Warming Eve or Nightmare Night, playstyle like Aggro, or a combination like 'Pinkie Pie · Nightmare Night'). Filter to tournament results or community builds, a Main Character printing or a Story. Tables show each card's play rate, average copies and Staple/Core/Flex/Tech label. 'Build consensus deck' loads the typical list into the Deck Builder; 'Copy consensus list' copies it as text.",
+    "top decks": "Top Decks tab: tournament results grouped by event and placing, plus PonyRec community decks. Search by deck, player, event or card. Click a deck to see the list, copy it, open it in the builder, or add all its cards to your collection. Signed in, 'Decks I can build first' sorts by how much of each deck you own.",
+    "cards": "Cards tab: the card database. Search by name, effect text, keyword or card number; filter by type, set, cost and keyword; tick 'Include unreleased' for upcoming sets. Click a card for full text, play rates per Main Character, your owned count, 'Add to deck' and 'Find replacements'.",
+    "builder": "Deck Builder tab: search on the left, deck on the right. Click + to add, - to remove; choose a Main Character first to rank cards by how often its players run them. Checks show 50/15/4, 4-copy limit, Everyday Scenes and the Story. Use Save deck (to your account when signed in, otherwise this browser), Import list (paste text with card numbers), Copy list, and 'Swap' on cards you don't own. The assistant window at the bottom right of the builder can build a deck with you card by card.",
+    "collection": "Collection tab (sign in first): set how many of each card you own with - / + or '4', import a list, copy your collection, and see the decks you're closest to building. The builder, Top Decks and assistant all use it.",
+    "assistant": "Assistant tab and the builder's assistant window: ask for cards that fit a description, decks built around a strategy, replacements for cards you don't own, a check of your open deck, or to combine/modify decks with a twist. It runs on a local model on the PC hosting the app; if that's off, a simpler built-in helper answers.",
+    "play": "Play tab: the simulator. Practice with no opponent, play both sides (hot-seat), challenge a signed-in friend from 'Signed-in players online', or use a room code. Drag cards from your hand to the board or select a card and use the buttons in the right rail. Characters with a [Tap] ability show an 'Ability' button. Effects run automatically when possible; otherwise a 'Resolve by hand' prompt shows the text. Harmony payment can be Automatic or Manual. 'Table & sleeves' changes backgrounds, playmats and sleeves (or upload your own).",
+    "account": "Sign in with the button at the top right. Friends need the invite code shown in the server console (the admin also sees it under their name). Change your password from the same menu.",
+    "phone": "Install on a phone: iPhone Safari → Share → Add to Home Screen; Android Chrome → menu → Install app. The phone must reach the PC running the server (same Wi-Fi, or Tailscale when away). A public read-only edition also runs on GitHub Pages.",
+    "rules": "How to Play tab: a short rules primer (deck sizes, turn phases, keywords) plus links to full rulings.",
+}
 
 SYSTEM = """You are the deckbuilding assistant inside Harmony Deck Lab, a fan app for the Kayou My Little Pony Trading Card Game.
 Game basics: a deck is 1 Main Character, a 50-card Main Deck (Characters, Events, Items; max 4 copies per card number),
@@ -76,6 +101,11 @@ Rules for you:
 - Card text says "Retire" for removal; use families=["removal"] rather than text_contains.
 - Only recommend cards and decks that appear in tool results. If a result has a "note" about dropped filters, tell the user.
 - Keep answers short and practical: a few bullet points with card numbers and one-line reasons.
+- When the user wants to build, combine, blend, mix or rework a deck, call plan_deck. Then briefly say which Main Character and Story you picked and why, name the 3-5 most important cards with reasons, and tell them the app will walk them through the rest card by card in the Deck Builder.
+- When the user asks how to do something in the app, call app_help and answer with the exact tab and button names.
+
+About the app (Harmony Deck Lab): tabs are Consensus, Top Decks, Cards, Builder, Collection, Assistant, Play and How to Play.
+Sign in at the top right. Decks save to the account when signed in. The Play tab is a full simulator with online challenges.
 """
 
 
@@ -168,6 +198,26 @@ def run_tool(engine, name, args, owned, deck=None):
     return result
 
 
+def app_help(topic):
+    t = (topic or "").lower()
+    keys = {"consensus": ["consensus", "archetype", "staple", "play rate"], "top decks": ["top deck", "tournament", "decklist", "event"],
+            "cards": ["card database", "cards tab", "search card", "unreleased"], "builder": ["builder", "build", "save", "import", "export", "swap", "copy list"],
+            "collection": ["collection", "own", "binder"], "assistant": ["assistant", "ai", "helper", "chat"],
+            "play": ["play", "simulator", "sim", "game", "friend", "challenge", "room", "sleeve", "playmat", "background", "harmony payment", "ability"],
+            "account": ["sign in", "login", "log in", "account", "password", "invite"], "phone": ["phone", "iphone", "android", "install", "mobile", "app store"],
+            "rules": ["rules", "how to play", "turn", "phase"]}
+    hits = [k for k, ws in keys.items() if any(w in t for w in ws)] or list(APP_GUIDE)
+    return {"guide": {k: APP_GUIDE[k] for k in hits[:3]}}
+
+
+def _compact_plan(p):
+    if not isinstance(p, dict) or p.get("error"):
+        return p
+    return {"sources": p["sources"], "main_character": p["main_character"], "story_title": (p["story"][0]["title"] if p["story"] else None),
+            "top_cards": [{"id": s["id"], "name": s["name"], "qty": s["qty"], "why": s["why"][:2]} for s in p["steps"][:12]],
+            "main_cards_planned": p["main_total"], "cuts_from_current_deck": [c["id"] for c in p.get("cuts", [])][:6]}
+
+
 def _empty(r):
     if not isinstance(r, dict) or r.get("error"):
         return False
@@ -199,6 +249,15 @@ def _run(engine, name, args, owned, deck):
             return engine.analyze_deck(deck, owned)
         if name == "buildable":
             return {"decks": engine.buildable(owned or {}, args.get("archetype"))}
+        if name == "plan_deck":
+            srcs = args.get("sources") or []
+            if isinstance(srcs, str):
+                srcs = [srcs]
+            use_base = any(str(s).lower() in ("my deck", "your deck", "current deck", "this deck", "open deck") for s in srcs) or args.get("modify")
+            return engine.plan_deck(sources=srcs, strategy=args.get("strategy") or "", main_character=args.get("main_character"),
+                                    base_deck=deck if use_base else None, owned=owned, owned_only=bool(args.get("owned_only")))
+        if name == "app_help":
+            return app_help(args.get("topic") or "")
     except TypeError as e:
         return {"error": f"Bad arguments for {name}: {e}"}
     return {"error": f"Unknown tool {name}"}
@@ -241,7 +300,7 @@ def chat(engine, cfg, messages, owned, deck=None):
         if mc:
             sys_msg += f"\nUse archetype '{mc['name']}' for this deck."
     convo = [{"role": "system", "content": sys_msg}] + [{"role": m["role"], "content": m["content"]} for m in messages]
-    used, cards, last_options = [], set(), []
+    used, cards, last_options, coach = [], set(), [], None
     url = cfg["ollama_url"].rstrip("/") + "/api/chat"
     t0 = time.time()
     try:
@@ -265,7 +324,7 @@ def chat(engine, cfg, messages, owned, deck=None):
                         text += "\n\nTop matches from the database:\n" + "\n".join(
                             f"- {engine.card(k)['name']} ({k})" for k in last_options[:5] if engine.card(k))
                 return {"reply": text or "I couldn't come up with an answer. Try rephrasing.", "engine": cfg["model"],
-                        "tools": used, "cards": sorted(mentioned | set(last_options[:8])), "seconds": round(time.time() - t0, 1)}
+                        "tools": used, "cards": sorted(mentioned | set(last_options[:8])), "seconds": round(time.time() - t0, 1), "coach": coach}
             convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
             for call in calls:
                 fn = call.get("function") or {}
@@ -277,6 +336,11 @@ def chat(engine, cfg, messages, owned, deck=None):
                         args = {}
                 result = run_tool(engine, fn.get("name"), args, owned, deck)
                 used.append({"tool": fn.get("name"), "args": args})
+                if fn.get("name") == "plan_deck" and isinstance(result, dict) and not result.get("error"):
+                    coach = result
+                    cards.update([s["id"] for s in result["steps"]] + [s["id"] for s in result["story"]] + [result["main_character"]["id"] or ""])
+                    convo.append({"role": "tool", "tool_name": "plan_deck", "content": _trim(_compact_plan(result))})
+                    continue
                 cards.update(_ids(engine, json.dumps(result)))
                 opts = result.get("options") or result.get("cards") or []
                 if opts and isinstance(opts, list) and isinstance(opts[0], dict) and opts[0].get("id"):
@@ -316,7 +380,35 @@ def _fmt_card(c):
 
 
 def fallback(engine, text, owned, deck):
+    from engine import canon_text
+    text = canon_text(text)
     low = text.lower()
+    # How do I use the app?
+    if re.search(r"\b(how (do|can|to)|where (is|do|can)|what does|help me use|how does)\b", low) and re.search(r"\b(app|tab|button|save|sign|install|collection|builder|simulator|play|friend|sleeve|import|consensus|assistant|phone)\b", low):
+        g = app_help(text)["guide"]
+        return {"reply": "\n".join(f"**{k.title()}**: {v}" for k, v in g.items()), "cards": []}
+    # Build / combine / rework a deck
+    if re.search(r"\b(combine|combining|blend|mix|merge|build me|make me|make a|build a|create a|rework|modify|twist|hybrid)\b", low):
+        names = sorted(list(engine.archetypes) + list(engine.themes), key=len, reverse=True)
+        srcs, rest = [], low
+        for n in names:
+            if n.lower() in rest:
+                srcs.append(n); rest = rest.replace(n.lower(), " ")
+        if re.search(r"\b(my|this|current|open) deck\b", low) and deck:
+            srcs.append("my deck")
+        mc = next((s for s in srcs if s in engine.archetypes), None)
+        if "rarity" in low and "rarity" not in [s.lower() for s in srcs]:
+            srcs.append("Rarity")
+        r = engine.plan_deck(sources=srcs, strategy=rest, main_character=None, base_deck=deck if "my deck" in srcs else None, owned=owned)
+        if r.get("error"):
+            return {"reply": r["error"], "cards": []}
+        top = r["steps"][:5]
+        lines = [f"Plan from {' + '.join(s['name'] for s in r['sources'])}" + (f" with a {', '.join(r['twist_roles']).replace('-', ' ')} twist" if r["twist_roles"] else "") + ":",
+                 f"- Main Character: **{r['main_character']['name']}** ({r['main_character']['id']}). {r['main_character']['why']}.",
+                 f"- Story: **{r['story'][0]['title']}**" if r["story"] else "- Story: pick one in the builder",
+                 "Key cards:"] + [f"- **{s['name']}** ({s['id']}) ×{s['qty']}: {'; '.join(s['why'][:2])}" for s in top] + \
+                ["I'll walk you through every card in the Deck Builder so you can accept, skip or swap each one."]
+        return {"reply": "\n".join(lines), "cards": [s["id"] for s in top], "coach": r}
     arch = None
     for a in engine.archetypes:
         if a.lower() in low:

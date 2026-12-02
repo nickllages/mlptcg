@@ -53,6 +53,14 @@ function art(id, cls) {
   if (st) return `<div class="art ${cls || ""}" style="${st}" role="img" aria-label="${esc(c ? c.name : id)}"></div>`;
   return `<div class="art art-ph ${cls || ""}"><span>${esc(c ? c.name : id)}</span><small>${esc(typeLabel(c && c.type))}</small></div>`;
 }
+/* Prices (average of PriceCharting completed sales and Sunshine Games store prices) */
+const PRICES = (D.prices && D.prices.cards) || {};
+const PRICE_SRC = (D.prices && D.prices.sources) || {};
+const HIGH_RARITY = new Set(["SR", "GR", "SPR", "RR"]);
+const isHighRarity = c => c && (HIGH_RARITY.has(String(c.rarity || "").replace("※", "")) || String(c.rarity || "").startsWith("※") || String(c.id).startsWith("※"));
+const priceOf = id => PRICES[id] || PRICES[key(id)] || null;
+const money = v => "$" + Number(v).toFixed(2);
+function deckValue(zones) { let v = 0, n = 0; for (const z of zones) for (const [k, q] of Object.entries(z || {})) { const p = priceOf(k); if (p) { v += p.avg * q; n += q; } } return {v, n}; }
 const pips = c => (c.cost != null ? `<span class="pip h" title="Harmony cost">${c.cost}</span>` : "") + (c.insp != null ? `<span class="pip i" title="Inspiration">${c.insp}</span>` : "");
 const effectHtml = t => esc(t).replace(/\[([^\]]+)\]/g, '<span class="kw">[$1]</span>');
 
@@ -116,8 +124,9 @@ for (const d of DECKS) for (const zm of [d.mainM, d.sceneM, d.storyM]) for (cons
 
 /* ================= Server, account and collection ================= */
 const S = {online: false, me: null, own: {}, decks: lsGet("hdl-local-decks", []), ai: null, invite: null};
+const STATIC_SITE = /\.github\.io$/i.test(location.hostname);
 async function api(method, path, body) {
-  const r = await fetch("/api" + path, {method, credentials: "same-origin", headers: body ? {"Content-Type": "application/json"} : {}, body: body ? JSON.stringify(body) : undefined});
+  const r = await fetch("api" + path, {method, credentials: "same-origin", headers: body ? {"Content-Type": "application/json"} : {}, body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
   if (!r.ok) { const e = new Error(j.error || `Request failed (${r.status})`); e.status = r.status; throw e; }
   return j;
@@ -139,6 +148,7 @@ async function refreshAccount() {
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
   } catch { S.online = false; S.me = null; S.ai = null; }
   $("#offline").hidden = S.online;
+  if (!S.online && STATIC_SITE) $("#offline").textContent = "This is the online edition of Harmony Deck Lab. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser. Accounts, collections, the AI assistant and playing friends need the Deck Lab app running on a PC.";
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
   const ub = $("#userbtn");
   ub.textContent = S.me ? S.me.username : (S.online ? "Sign in" : "Offline");
@@ -217,6 +227,9 @@ function showCard(id, push) {
           ${c.wiki ? `<a class="btn small" href="${esc(c.wiki)}" target="_blank" rel="noopener">Wiki</a>` : ""}
         </div></div></div>
       ${t ? `<div class="effect">${effectHtml(t)}</div>` : `<div class="effect muted">No effect text on file for this card.</div>`}
+      ${(() => { const rows = [c, ...alts].map(x => [x, PRICES[x.id]]).filter(r => r[1]);
+        if (!rows.length) return isHighRarity(c) ? `<p class="muted" style="font-size:13px">No price data for this card yet.</p>` : "";
+        return `<h3 style="font-size:15px;margin:16px 0 6px">Average price</h3><table class="mini-table"><tbody>${rows.map(([x, p]) => `<tr><td><span class="mono">${esc(x.id)}</span>${x.id.startsWith("※") ? ' <span class="tag">alt art</span>' : ""}</td><td class="num"><b>${money(p.avg)}</b></td><td class="muted" style="font-size:12px">${Object.entries(p.src).map(([s, v]) => `${esc((PRICE_SRC[s] || s).replace(/\s*\(.*\)/, ""))} ${money(v)}`).join(" · ")}</td></tr>`).join("")}</tbody></table><p class="muted" style="font-size:11px;margin:4px 0 0">PriceCharting = completed sales, ungraded. Sunshine Games = store price. Updated ${esc((D.prices || {}).updated || "")}.</p>`; })()}
       <h3 style="font-size:15px;margin:16px 0 6px">Play rate by Main Character</h3>
       ${play.length ? `<table class="mini-table"><tbody>${play.map(p => `<tr><td>${esc(p.arch)}</td><td style="width:45%"><div class="rate"><div class="track"><div class="fill" style="width:${p.rate * 100}%"></div></div><b>${pct(p.rate)}</b></div></td><td class="num muted">${fmt1(p.avg)} avg · ${p.n} decks</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Not in any complete decklist we collected.</p>`}
       ${alts.length ? `<h3 style="font-size:15px;margin:16px 0 6px">Other printings (${alts.length})</h3><p class="mono muted">${alts.map(a => esc(a.id)).join(" · ")}</p>` : ""}`;
@@ -501,6 +514,7 @@ function filterCards(s) {
     if (s.cost !== "" && s.cost != null) { if (s.cost === "7+" ? !(c.cost >= 7) : c.cost !== Number(s.cost)) return false; }
     if (s.kw && !(c.kw || []).includes(s.kw)) return false;
     if (s.owned && S.me && !(S.own[c.id] > 0)) return false;
+    if (s.high && !isHighRarity(c)) return false;
     if (q) { const hay = (c.name + " " + c.id + " " + (c.kw || []).join(" ") + " " + txt(c) + " " + (c.title || "")).toLowerCase(); if (!q.split(/\s+/).every(w => hay.includes(w))) return false; }
     return true;
   });
@@ -509,6 +523,7 @@ function sortCards(list, how) {
   if (how === "name") return list.sort((a, b) => a.name.localeCompare(b.name) || cardSort(a, b));
   if (how === "cost") return list.sort((a, b) => (a.cost ?? 99) - (b.cost ?? 99) || cardSort(a, b));
   if (how === "played") return list.sort((a, b) => (USED.get(b.id) || 0) - (USED.get(a.id) || 0) || cardSort(a, b));
+  if (how === "price") return list.sort((a, b) => ((priceOf(b.id) || {}).avg || -1) - ((priceOf(a.id) || {}).avg || -1) || cardSort(a, b));
   return list.sort(cardSort);
 }
 const typeOpts = sel => `<option value="">All types</option>` + ["character", "event", "item", "scene", "story", "main-character", "token"].map(t => `<option value="${t}" ${t === sel ? "selected" : ""}>${typeLabel(t)}</option>`).join("");
@@ -517,16 +532,17 @@ const setOpts = sel => `<option value="">All sets</option>` + SETS.map(s => `<op
 function renderCards() {
   $("#k-q").value = KS.q; $("#k-type").innerHTML = typeOpts(KS.type); $("#k-set").innerHTML = setOpts(KS.set); $("#k-cost").innerHTML = costOpts(KS.cost);
   $("#k-kw").innerHTML = `<option value="">Any keyword</option>` + KW_LIST.map(k => `<option ${k === KS.kw ? "selected" : ""}>${esc(k)}</option>`).join("");
-  $("#k-sort").value = KS.sort; $("#k-unrel").checked = KS.unrel; $("#k-owned").checked = KS.owned; lsSet("hdl-ks", KS);
+  $("#k-sort").value = KS.sort; $("#k-unrel").checked = KS.unrel; $("#k-owned").checked = KS.owned; $("#k-high").checked = !!KS.high; lsSet("hdl-ks", KS);
   const list = sortCards(filterCards(KS), KS.sort);
   $("#k-sub").textContent = `${list.length} of ${CANON.filter(c => KS.unrel || released(c)).length} cards. Search by name, effect text, keyword or card number.`;
-  $("#k-grid").innerHTML = list.length ? list.slice(0, kLimit).map(c => { const o = owned(c.id); return `<button class="tile" data-card="${esc(c.id)}">${art(c.id)}<b>${esc(c.name)}</b><span class="meta">${pips(c)}<span class="mono muted">${esc(c.id)}</span>${o ? `<span class="owned-tag">×${o}</span>` : ""}</span></button>`; }).join("") : `<div class="empty" style="grid-column:1/-1">No cards match. Try fewer filters.</div>`;
+  $("#k-grid").innerHTML = list.length ? list.slice(0, kLimit).map(c => { const o = owned(c.id), p = isHighRarity(c) ? priceOf(c.id) : null; return `<button class="tile" data-card="${esc(c.id)}">${art(c.id)}<b>${esc(c.name)}</b><span class="meta">${pips(c)}<span class="mono muted">${esc(c.id)}</span>${o ? `<span class="owned-tag">×${o}</span>` : ""}${p ? `<span class="price-tag" title="Average price">${money(p.avg)}</span>` : ""}</span></button>`; }).join("") : `<div class="empty" style="grid-column:1/-1">No cards match. Try fewer filters.</div>`;
   $("#k-more").hidden = list.length <= kLimit; $("#k-more").textContent = `Show more (${list.length - kLimit} left)`;
 }
 $("#k-q").addEventListener("input", debounce(e => { KS.q = e.target.value; kLimit = 120; renderCards(); }, 180));
 for (const [id, f] of [["k-type", "type"], ["k-set", "set"], ["k-cost", "cost"], ["k-kw", "kw"], ["k-sort", "sort"]]) $("#" + id).addEventListener("change", e => { KS[f] = e.target.value; kLimit = 120; renderCards(); });
 $("#k-unrel").addEventListener("change", e => { KS.unrel = e.target.checked; renderCards(); });
 $("#k-owned").addEventListener("change", e => { KS.owned = e.target.checked; renderCards(); });
+$("#k-high").addEventListener("change", e => { KS.high = e.target.checked; kLimit = 120; renderCards(); });
 $("#k-more").addEventListener("click", () => { kLimit += 120; renderCards(); });
 
 /* ================= Deck builder ================= */
@@ -569,6 +585,8 @@ function validate() {
   const sk = Object.keys(B.story), titles = new Set(sk.map(k => (C[k] || {}).title || (C[k] || {}).name)), stages = sk.map(k => (C[k] || {}).stage);
   if (st !== 4 || titles.size > 1 || new Set(stages).size !== 4 || Object.values(B.story).some(q => q > 1)) out.push(["bad", st === 0 ? "Add a 4-card Story (stages I–IV, one title)" : "Story needs exactly stages I, II, III and IV of one title"]);
   else out.push(["ok", "Story is complete"]);
+  const dv = deckValue([B.main, B.scene, B.story, B.mc ? {[B.mc]: 1} : {}]);
+  if (dv.n) out.push(["ok", `Estimated value ${money(dv.v)} (average prices for ${dv.n} of the cards)`]);
   const unrel = [...Object.keys(B.main), ...Object.keys(B.scene), ...Object.keys(B.story), B.mc].filter(k => k && C[k] && !released(C[k]));
   if (unrel.length) out.push(["warn", `${unrel.length} card${unrel.length > 1 ? "s are" : " is"} not released in English yet`]);
   if (S.me) {
@@ -692,7 +710,8 @@ function renderCollection() {
   const uniq = rel.filter(c => S.own[c.id] > 0).length, copies = Object.values(S.own).reduce((a, b) => a + b, 0);
   const playsets = rel.filter(c => c.type !== "main-character" && c.type !== "story" && (S.own[c.id] || 0) >= 4).length;
   const build = DECKS.filter(d => d.legal).map(d => [ownershipOf(d), d]).sort((a, b) => b[0] - a[0]);
-  $("#o-summary").innerHTML = `<div class="stat"><b>${uniq}</b><span>of ${rel.length} released cards owned</span></div><div class="stat"><b>${copies}</b><span>copies in total</span></div><div class="stat"><b>${playsets}</b><span>full playsets (4+)</span></div><div class="stat"><b>${build.filter(x => x[0] >= 1).length}</b><span>complete decks you can build today</span></div>`;
+  const cv = deckValue([S.own]);
+  $("#o-summary").innerHTML = `<div class="stat"><b>${uniq}</b><span>of ${rel.length} released cards owned</span></div><div class="stat"><b>${copies}</b><span>copies in total</span></div><div class="stat"><b>${playsets}</b><span>full playsets (4+)</span></div><div class="stat"><b>${build.filter(x => x[0] >= 1).length}</b><span>complete decks you can build today</span></div><div class="stat"><b>${money(cv.v)}</b><span>estimated value of ${cv.n} priced cards</span></div>`;
   $("#o-build").innerHTML = build.slice(0, 6).map(x => deckCard(x[1])).join("");
   $("#o-type").innerHTML = typeOpts(OS.type); $("#o-set").innerHTML = setOpts(OS.set); segSet($("#o-show"), OS.show);
   let list = filterCards({q: OS.q, type: OS.type, set: OS.set, unrel: false}).filter(c => c.type !== "token");
@@ -726,6 +745,7 @@ function mdLite(s) {
   let h = esc(s);
   h = h.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
   h = h.replace(/\[deck:([A-Za-z0-9_-]+)\]/g, (m, id) => `<span class="dlink" data-deck="${id}">open deck</span>`);
+  h = h.replace(/\[\[coach\]\]/g, `<a class="btn small primary" href="#builder" style="margin-top:6px">Build it with me in the Deck Builder →</a>`);
   h = h.replace(/(※?(?:[A-Z]{2}\d{2}[A-Z]?-[A-Z]+\d+[A-Z]?|PR\d{2,}))/g, (m, id) => C[key(id)] ? `<span class="cid" data-card="${esc(key(id))}">${m}</span>` : m);
   const lines = h.split(/\n/); let out = "", inList = false;
   for (const ln of lines) {
@@ -755,17 +775,122 @@ let chatBusy = false;
 async function sendChat(text) {
   text = (text || "").trim(); if (!text || chatBusy) return;
   if (!S.online) return toast("The assistant needs the Deck Lab server running");
-  CHAT.push({role: "user", content: text}); $("#a-in").value = ""; chatBusy = true; $("#a-send").disabled = true; renderChat(true);
+  const inBuilder = !$("#v-builder").hidden;
+  CHAT.push({role: "user", content: text}); $("#a-in").value = ""; chatBusy = true; $("#a-send").disabled = true;
+  if (inBuilder) renderCoach(); else renderChat(true);
   try {
-    const r = await api("POST", "/chat", {messages: CHAT.map(m => ({role: m.role, content: m.content})).slice(-10), deck: $("#a-deck").checked ? B : null});
-    CHAT.push({role: "assistant", content: r.reply || "", cards: r.cards || [], engine: r.engine, seconds: r.seconds, note: r.note});
+    const r = await api("POST", "/chat", {messages: CHAT.map(m => ({role: m.role, content: m.content})).slice(-10), deck: (inBuilder || $("#a-deck").checked) ? B : null});
+    CHAT.push({role: "assistant", content: (r.reply || "") + (r.coach && !inBuilder ? "\n\n[[coach]]" : ""), cards: r.cards || [], engine: r.engine, seconds: r.seconds, note: r.note});
+    if (r.coach && !r.coach.error) startCoach(text, r.coach);
   } catch (e) { CHAT.push({role: "assistant", content: "Something went wrong: " + e.message, engine: ""}); }
-  chatBusy = false; $("#a-send").disabled = false; lsSet("hdl-chat", CHAT.slice(-40)); renderChat();
+  chatBusy = false; $("#a-send").disabled = false; lsSet("hdl-chat", CHAT.slice(-40));
+  if (inBuilder) renderCoach(); else renderChat();
 }
 $("#a-form").addEventListener("submit", e => { e.preventDefault(); sendChat($("#a-in").value); });
 $("#a-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat($("#a-in").value); } });
 $("#a-chips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) sendChat(b.textContent); });
 $("#a-clear").addEventListener("click", () => { CHAT = []; lsSet("hdl-chat", CHAT); renderChat(); });
+
+/* ================= Deck coach: builds a planned deck with you, card by card ================= */
+let COACH = lsGet("hdl-coach", null);
+const saveCoach = () => lsSet("hdl-coach", COACH);
+function startCoach(goal, plan) {
+  const modify = (plan.sources || []).some(s => /current deck/i.test(s.name));
+  if (!modify) { B = blankDeck(); B.name = (plan.sources || []).map(s => s.name).join(" + ").slice(0, 50) + (plan.strategy ? " (" + plan.strategy.trim().slice(0, 24) + ")" : ""); saveDraft(); }
+  const steps = [];
+  if (plan.main_character && plan.main_character.id) steps.push({k: "mc"});
+  if ((plan.story || []).length) steps.push({k: "story"});
+  if (modify) (plan.cuts || []).forEach((c, i) => steps.push({k: "cut", i}));
+  (plan.steps || []).forEach((s, i) => steps.push({k: "card", i}));
+  if ((plan.scene || []).length) steps.push({k: "scene"});
+  steps.push({k: "done"});
+  COACH = {goal, plan, steps, at: 0, open: true, alts: false};
+  saveCoach(); renderCoach();
+  if (!$("#v-builder").hidden) renderBuilder();
+}
+function coachNext() {
+  if (!COACH) return;
+  COACH.at++; COACH.alts = false;
+  while (COACH.at < COACH.steps.length) {
+    const st = COACH.steps[COACH.at];
+    if (st.k === "card" && zsum(B.main) >= 50) { COACH.at = COACH.steps.findIndex(x => x.k === "scene" || x.k === "done"); continue; }
+    break;
+  }
+  saveCoach(); renderCoach();
+}
+function coachAddMain(k, q) { const kk = key(k); B.main[kk] = Math.min(4, (B.main[kk] || 0) + q); if (zsum(B.main) > 50) B.main[kk] -= zsum(B.main) - 50; if (B.main[kk] <= 0) delete B.main[kk]; saveDraft(); renderBuilder(); }
+function coachAct(a, arg) {
+  const p = COACH && COACH.plan; if (!p) return;
+  const st = COACH.steps[COACH.at];
+  if (a === "stop") { COACH = null; saveCoach(); renderCoach(); return; }
+  if (a === "alts") { COACH.alts = !COACH.alts; saveCoach(); renderCoach(); return; }
+  if (a === "why") {
+    const s = st.k === "card" ? p.steps[st.i] : null;
+    const what = s ? `${s.name} (${s.id})` : st.k === "mc" ? `${p.main_character.name} (${p.main_character.id}) as Main Character` : st.k === "story" ? `the Story "${p.story[0].title}"` : "this choice";
+    sendChat(`In two or three sentences, why is ${what} a good pick for a deck combining ${p.sources.map(x => x.name).join(" and ")}${p.strategy ? " with a " + p.strategy + " twist" : ""}?`);
+    return;
+  }
+  if (st.k === "mc" && a === "yes") { B.mc = key(p.main_character.id); saveDraft(); renderBuilder(); }
+  if (st.k === "story" && a === "yes") { B.story = {}; p.story.forEach(s => B.story[key(s.id)] = 1); saveDraft(); renderBuilder(); }
+  if (st.k === "cut" && a === "yes") { const c = p.cuts[st.i]; delete B.main[key(c.id)]; saveDraft(); renderBuilder(); }
+  if (st.k === "card") {
+    const s = p.steps[st.i];
+    if (a === "yes") coachAddMain(s.id, s.qty);
+    if (a === "one") coachAddMain(s.id, 1);
+    if (a === "alt") coachAddMain(arg, s.qty);
+    if (a === "rest") { for (let j = st.i; j < p.steps.length && zsum(B.main) < 50; j++) coachAddMain(p.steps[j].id, p.steps[j].qty); COACH.at = COACH.steps.findIndex(x => x.k === "scene" || x.k === "done") - 1; }
+  }
+  if (st.k === "scene" && a === "yes") { B.scene = {}; p.scene.forEach(s => B.scene[key(s.id)] = s.qty); saveDraft(); renderBuilder(); }
+  if (st.k === "done" && a === "save") { saveDeck(); COACH = null; saveCoach(); renderCoach(); return; }
+  coachNext();
+}
+function coachStepHtml() {
+  const p = COACH.plan, st = COACH.steps[COACH.at] || {k: "done"};
+  const prog = `<div class="cw-prog"><span>${esc((p.sources || []).map(s => s.name).join(" + "))}${p.strategy ? " · " + esc(p.strategy.trim()) : ""}</span><b>${zsum(B.main)}/50 · ${zsum(B.scene)}/15 · ${zsum(B.story)}/4</b></div>`;
+  const btns = list => `<div class="cw-btns">${list.map(([a, l, cls, arg]) => `<button class="btn small ${cls || ""}" data-coach="${a}"${arg ? ` data-arg="${esc(arg)}"` : ""}>${l}</button>`).join("")}</div>`;
+  const cardBlock = (id, title, sub, why) => `<div class="cw-card"><div data-card="${esc(id)}" style="width:56px;flex:0 0 56px">${art(id)}</div><div style="min-width:0"><b>${esc(title)}</b><div class="mono muted" style="font-size:11px">${esc(sub)}</div>${why && why.length ? `<ul>${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div></div>`;
+  if (st.k === "mc") return prog + `<div class="cw-step">Step 1 · Main Character</div>` + cardBlock(p.main_character.id, p.main_character.name, p.main_character.id, [p.main_character.why]) + btns([["yes", "Use this Main Character", "primary"], ["why", "Why?"], ["no", "Skip"], ["stop", "Stop"]]);
+  if (st.k === "story") return prog + `<div class="cw-step">Story · ${esc(p.story[0].title || "")}</div>` + `<div class="cw-story">${p.story.map(s => `<div data-card="${esc(s.id)}">${art(s.id)}<small>${esc(s.stage || "")}</small></div>`).join("")}</div>` + `<p class="muted" style="font-size:12px;margin:4px 0">The most common Story among these decks for ${esc(p.main_character.name || "this Main Character")}.</p>` + btns([["yes", "Add this Story", "primary"], ["why", "Why?"], ["no", "Skip"]]);
+  if (st.k === "cut") { const c = p.cuts[st.i]; return prog + `<div class="cw-step">Cut from your deck?</div>` + cardBlock(c.id, c.name + " ×" + c.qty, c.id, [c.why]) + btns([["yes", "Cut it", "primary"], ["no", "Keep it"]]); }
+  if (st.k === "card") {
+    const s = p.steps[st.i], have = B.main[key(s.id)] || 0;
+    const own = owned(s.id);
+    const planned = p.steps.filter(x => !x.backup).length;
+    return prog + `<div class="cw-step">${s.backup ? "Backup pick" : `Card ${st.i + 1} of ${planned}`} · ${esc(typeLabel(s.type))}${s.cost != null ? " · " + s.cost + " Harmony" : ""}${have ? ` · ${have} already in deck` : ""}${own != null ? ` · you own ${own}` : ""}</div>`
+      + cardBlock(s.id, `${s.name} ×${s.qty}`, s.id, s.why)
+      + (COACH.alts ? `<div class="cw-alts">${(s.alternatives || []).length ? s.alternatives.map(a => `<button class="btn small" data-coach="alt" data-arg="${esc(a.id)}"><span class="mono">${esc(a.id)}</span> ${esc(a.name)}${a.cost != null ? " · " + a.cost : ""}</button>`).join("") : `<span class="muted" style="font-size:12px">No close alternatives.</span>`}</div>` : "")
+      + btns([["yes", `Add ×${s.qty}`, "primary"], ["one", "Add 1"], ["no", "Skip"], ["alts", COACH.alts ? "Hide alternatives" : "Alternative"], ["why", "Why?"], ["rest", "Add the rest"], ["stop", "Stop"]]);
+  }
+  if (st.k === "scene") return prog + `<div class="cw-step">Scene Deck</div><ul class="cw-list">${p.scene.map(s => `<li><span class="mono">${esc(s.id)}</span> ${esc(s.name)} ×${s.qty}${s.everyday ? " (Everyday)" : ""}</li>`).join("")}</ul>` + btns([["yes", "Add these Scenes", "primary"], ["no", "Skip"]]);
+  return prog + `<div class="cw-step">Done</div><p style="font-size:13px;margin:4px 0">Your deck is ${zsum(B.main)}/50, ${zsum(B.scene)}/15, ${zsum(B.story)}/4. Check the rule list on the right, then save it.</p>` + btns([["save", "Save deck", "primary"], ["stop", "Close"]]);
+}
+function renderCoach() {
+  let w = $("#coachwin");
+  if (!w) { w = document.createElement("aside"); w.id = "coachwin"; w.className = "coachwin"; document.body.appendChild(w); }
+  const show = !$("#v-builder").hidden;
+  w.hidden = !show; if (!show) return;
+  const collapsed = lsGet("hdl-coach-collapsed", false);
+  w.classList.toggle("collapsed", collapsed);
+  const aiOn = S.ai && S.ai.ready;
+  if (collapsed) { w.innerHTML = `<button class="cw-pill" data-coach="expand"><i class="${aiOn ? "on" : ""}"></i>Assistant${COACH ? " · building" : ""}</button>`; return; }
+  const recent = CHAT.slice(-4);
+  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="muted" style="font-size:11px">${S.online ? (aiOn ? "Local AI" : "Built-in helper") : "Server offline"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
+    <div class="cw-body">${COACH ? coachStepHtml() : `<p style="font-size:13px;margin:0 0 6px">I can build a deck with you card by card, rework your open deck, or explain how anything in the app works.</p><div class="chips cw-chips"><button>Combine a Hearth's Warming Eve deck with a Rarity plan control deck</button><button>Rework my open deck to be more aggressive</button><button>Build a Nightmare Night Fluttershy deck with tokens</button><button>How do I save and share a deck?</button></div>`}
+      <div class="cw-log" id="cw-log">${recent.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` : `<div class="msg bot">${mdLite(m.content)}</div>`).join("")}${chatBusy ? `<div class="typing">Thinking…</div>` : ""}</div></div>
+    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.online ? "Ask or describe the deck you want…" : "The assistant needs the Deck Lab server"}" ${S.online ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
+  const lg = $("#cw-log"); if (lg) lg.scrollTop = lg.scrollHeight;
+  $("#cw-form").onsubmit = e => { e.preventDefault(); const v = $("#cw-in").value; $("#cw-in").value = ""; sendChat(v); };
+}
+document.addEventListener("click", e => {
+  const w = e.target.closest("#coachwin"); if (!w) return;
+  const b = e.target.closest("[data-coach]");
+  if (b) {
+    const a = b.dataset.coach;
+    if (a === "collapse" || a === "expand") { lsSet("hdl-coach-collapsed", a === "collapse"); renderCoach(); return; }
+    coachAct(a, b.dataset.arg); return;
+  }
+  const chip = e.target.closest(".cw-chips button"); if (chip) sendChat(chip.textContent);
+});
 
 /* ================= Account ================= */
 function showAuth(mode) {
@@ -820,6 +945,7 @@ function route() {
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".tabs a").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   RENDER[v]();
+  renderCoach();
 }
 window.addEventListener("hashchange", () => { closeLayer(); route(); window.scrollTo(0, 0); });
 const nTour = DECKS.filter(d => d.src === "dreamtcg").length, nPr = DECKS.length - nTour;

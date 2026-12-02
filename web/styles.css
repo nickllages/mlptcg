@@ -300,3 +300,32 @@ tbody tr:hover{background:var(--sunk)}
 .banner{background:var(--gold-soft);color:var(--ink);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
 .install{display:none}
 @media (max-width:860px){.chat{grid-template-columns:1fr}.log{max-height:none}.coll-list{grid-template-columns:1fr}}
+
+/* ---------- Builder assistant window ---------- */
+.coachwin{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);z-index:30;width:min(380px,calc(100vw - 32px));max-height:min(72vh,640px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px rgba(36,26,46,.22)}
+.coachwin.collapsed{width:auto;background:none;border:0;box-shadow:none}
+.cw-pill{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:10px 16px;background:var(--accent);color:var(--accent-ink);font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 6px 20px rgba(36,26,46,.25)}
+.cw-pill i{width:8px;height:8px;border-radius:50%;background:var(--warn);display:inline-block}
+.cw-pill i.on{background:#7CF29C}
+.cw-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.cw-head b{font-family:var(--f-display);font-size:15px}
+.cw-head .btn{margin-left:auto}
+.cw-body{padding:10px 12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;min-height:0}
+.cw-prog{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.cw-prog b{color:var(--ink);font-variant-numeric:tabular-nums}
+.cw-step{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+.cw-card{display:flex;gap:10px;align-items:flex-start}
+.cw-card ul{margin:4px 0 0;padding-left:16px;font-size:12px;line-height:1.4}
+.cw-story{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cw-story small{display:block;text-align:center;font-size:10px;color:var(--muted)}
+.cw-btns{display:flex;flex-wrap:wrap;gap:5px}
+.cw-alts{display:flex;flex-direction:column;gap:4px}
+.cw-alts .btn{justify-content:flex-start;white-space:normal;text-align:left}
+.cw-list{margin:0;padding-left:16px;font-size:12px}
+.cw-log{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto}
+.cw-log .msg{max-width:100%;font-size:13px;padding:7px 10px}
+.cw-form{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.cw-form input{flex:1;min-width:0}
+.cw-chips button{font-size:12px;padding:5px 9px}
+@media (max-width:860px){.coachwin{left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));width:auto;max-height:58vh}.coachwin.collapsed{left:auto}}
+.price-tag{display:inline-block;font-size:11px;font-weight:800;padding:0 6px;border-radius:6px;background:var(--gold-soft);color:var(--gold);font-variant-numeric:tabular-nums}

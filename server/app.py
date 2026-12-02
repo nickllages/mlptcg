@@ -140,16 +140,17 @@ def note_fail(key, ok):
 def build_data_js():
     """web/data.js is generated from data/*.json so refreshing the data only needs a restart."""
     out = os.path.join(WEB, "data.js")
-    srcs = [os.path.join(ROOT, "data", f) for f in ("cards.json", "decks.json", "sprites.json")]
+    srcs = [os.path.join(ROOT, "data", f) for f in ("cards.json", "decks.json", "sprites.json", "prices.json")]
+    srcs = [s for s in srcs if os.path.exists(s)]
     if os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(s) for s in srcs):
         return
-    parts = {}
+    parts = {"prices": "null"}
     for s in srcs:
         with open(s, encoding="utf-8") as f:
             parts[os.path.basename(s)[:-5]] = f.read()
     cards = re.sub(r'"thumb":(null|"[^"]*"),', "", parts["cards"])
     built = time.strftime("%d %B %Y", time.localtime(os.path.getmtime(srcs[1]))).lstrip("0")
-    js = ('window.MLP_DATA={built:%s,cards:%s,decks:%s,sprites:%s};' % (json.dumps(built), cards, parts["decks"], parts["sprites"]))
+    js = ('window.MLP_DATA={built:%s,cards:%s,decks:%s,sprites:%s,prices:%s};' % (json.dumps(built), cards, parts["decks"], parts["sprites"], parts["prices"]))
     with open(out, "w", encoding="utf-8") as f:
         f.write(js.replace("<", "\\u003c"))
 
@@ -677,7 +678,17 @@ def main():
     build_data_js()
     ENGINE = Engine()
     host, port = CFG["host"], int(CFG["port"])
-    srv = ThreadingHTTPServer((host, port), Handler)
+    if "--port" in sys.argv:  # e.g. a second copy for testing: python server/app.py --port 8766
+        port = int(sys.argv[sys.argv.index("--port") + 1])
+        host = "127.0.0.1"
+    elif os.environ.get("PORT", "").isdigit() and int(os.environ["PORT"]) != port:
+        port, host = int(os.environ["PORT"]), "127.0.0.1"
+    ThreadingHTTPServer.allow_reuse_address = False  # on Windows reuse lets a second copy share the port
+    try:
+        srv = ThreadingHTTPServer((host, port), Handler)
+    except OSError:
+        print(f"Harmony Deck Lab is already running on port {port}. Open http://localhost:{port}")
+        return
     srv.daemon_threads = True
     print("Harmony Deck Lab is running.")
     print(f"  On this PC:      http://localhost:{port}")

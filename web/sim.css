@@ -68,6 +68,8 @@
 .slot .ins.down{background:#3a0f16;color:#FF8A9B;border-color:#FF8A9B}
 .slot .itm{position:absolute;left:-10px;bottom:-10px;z-index:3}
 .slot .treat{position:absolute;top:-8px;right:-8px;z-index:4;font-size:11px;font-weight:800;background:#F28C28;color:#2a1200;border-radius:999px;padding:2px 7px}
+.slot .abil{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);z-index:5;border:0;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;background:#7CF29C;color:#0b2a14;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.4);font-family:inherit}
+.slot .abil:hover{background:#a6f7bd}
 .slot .tapflag{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:800;background:var(--tbl-chip);padding:0 6px;border-radius:5px;z-index:4}
 .drop-ok{outline:3px solid var(--glow);outline-offset:3px;border-radius:12px}
 

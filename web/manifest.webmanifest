@@ -2,9 +2,9 @@
   "name": "Harmony Deck Lab",
   "short_name": "Deck Lab",
   "description": "Deck builder, card database, tournament decklists and local AI assistant for the Kayou My Little Pony TCG.",
-  "id": "/",
-  "start_url": "/#consensus",
-  "scope": "/",
+  "id": "./",
+  "start_url": "./#consensus",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#FAF7FB",
@@ -15,8 +15,8 @@
     {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
   "shortcuts": [
-    {"name": "Deck Builder", "url": "/#builder"},
-    {"name": "Assistant", "url": "/#assistant"},
-    {"name": "My collection", "url": "/#collection"}
+    {"name": "Deck Builder", "url": "./#builder"},
+    {"name": "Assistant", "url": "./#assistant"},
+    {"name": "My collection", "url": "./#collection"}
   ]
 }

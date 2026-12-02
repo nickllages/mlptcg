@@ -16,3 +16,6 @@ __pycache__/
 
 # Static claude.ai artifact version copied from the first session
 mlp-deck-lab/
+
+# Public static site build (its own repo)
+site/

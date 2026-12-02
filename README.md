@@ -59,6 +59,28 @@ Your phone has to reach the PC running the server: same Wi-Fi, or a private netw
 
 Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_signup": false` once everyone has an account.
 
+## Online edition (GitHub Pages)
+
+A public, read-only edition runs at **https://nickllages.github.io/harmony-deck-lab-site/** (repo `nickllages/harmony-deck-lab-site`, separate from this private one). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
+
+To update it after changing the app or data:
+
+```
+python scripts/build_site.py
+cd site
+git add -A
+git commit -m "Update site"
+git push
+```
+
+## Card prices
+
+`python scripts/collect/get_prices.py` refreshes `data/prices.json`: the average of PriceCharting (ungraded, completed sales; BP01, BP02, BP03, Promos) and Sunshine Games store prices (BP02). Cards show a price chip when they're SR or higher; the Cards tab can filter to SR+ and sort by price; the builder and collection show an estimated value.
+
+## Assistant: building decks with you
+
+Ask it to combine or rework decks with a twist, e.g. "combine a Hearth's Warming Eve deck with a Rarity plan control deck". It plans the Main Character, Story and a ranked card list with reasons, then the assistant window in the Deck Builder walks you through it card by card (Add, Add 1, Skip, Alternative, Why?, Add the rest). It also answers questions about using the app.
+
 ## Refreshing the card and deck data
 
 The data in `data/` was collected on 1 December 2026 from [PonyRec](https://ponyrec.net) (cards, images, 272 public decks) and [DreamTCG](https://dreamtcg.vercel.app) (English effect text, 67 tournament decks). The collection scripts are in `scripts/collect/`. After updating `data/*.json`, restart the server; `web/data.js` is rebuilt automatically.
