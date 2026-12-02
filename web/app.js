@@ -141,7 +141,7 @@ function ownershipOf(d) {
 async function refreshAccount() {
   try {
     const st = await api("GET", "/status");
-    S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code;
+    S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code; S.lan = st.lan || [];
     if (S.me) {
       const [c, dk] = await Promise.all([api("GET", "/collection"), api("GET", "/decks")]);
       S.own = c.collection || {}; S.decks = dk.decks || [];
@@ -921,6 +921,7 @@ function showAuth(mode) {
 function showAccount() {
   openModal(`<h2 style="font-size:20px">${esc(S.me.username)}${S.me.is_admin ? ` <span class="tag acc">admin</span>` : ""}</h2>
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
+    ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
     <form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password<input type="password" id="pw-old" autocomplete="current-password" required></label>
       <label>New password<input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>

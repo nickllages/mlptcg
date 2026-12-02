@@ -19,3 +19,6 @@ mlp-deck-lab/
 
 # Public static site build (its own repo)
 site/
+
+# Server log when started hidden
+server.log

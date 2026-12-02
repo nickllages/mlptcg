@@ -295,8 +295,10 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------- API endpoints ----------------
 def api_status(h, _):
     u = h.current_user()
+    admin = bool(u and u["is_admin"])
+    lan = [f"http://{ip}:{h.server.server_address[1]}" for ip in lan_addresses()] if admin and CFG["host"] == "0.0.0.0" else []
     h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
-                      "invite_code": CFG["invite_code"] if u and u["is_admin"] else None})
+                      "invite_code": CFG["invite_code"] if admin else None, "lan": lan})
 
 
 def api_register(h, _):
@@ -674,6 +676,10 @@ ENGINE = None
 
 def main():
     global ENGINE
+    if sys.stdout is None or sys.stderr is None:  # started hidden (pythonw): write messages to server.log
+        log = open(os.path.join(ROOT, "server.log"), "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = log
+        print("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " ---")
     init_db()
     build_data_js()
     ENGINE = Engine()
