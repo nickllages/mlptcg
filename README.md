@@ -75,7 +75,16 @@ git push
 
 ## Card prices
 
-`python scripts/collect/get_prices.py` refreshes `data/prices.json`: the average of PriceCharting (ungraded, completed sales; BP01, BP02, BP03, Promos) and Sunshine Games store prices (BP02). Cards show a price chip when they're SR or higher; the Cards tab can filter to SR+ and sort by price; the builder and collection show an estimated value.
+`python scripts/collect/get_prices.py` refreshes `data/prices.json`: the average of PriceCharting (ungraded, completed sales; BP01, BP02, BP03, Promos), Sunshine Games store prices (BP02) and, when eBay API keys are set, eBay's median Buy It Now asking price for every SR+ card still missing a price (BP04 and starter decks first).
+
+eBay keys (free): sign up at developer.ebay.com, create a **Production** keyset, then add them to `config.json` on this PC (it never goes to GitHub):
+
+```json
+"ebay_client_id": "your App ID",
+"ebay_client_secret": "your Cert ID"
+```
+
+Listings with "lot", "signed", "graded", "Chinese", "sealed" and similar words are ignored; titles with "Shining", "※" or "alt art" count toward the ※ printing. A card needs at least 2 matching listings to get an eBay price. Mercari and CoolStuffInc aren't collected automatically: Mercari's terms forbid it, and CoolStuffInc was offline when this was written. Cards show a price chip when they're SR or higher; the Cards tab can filter to SR+ and sort by price; the builder and collection show an estimated value.
 
 ## Assistant: building decks with you
 
