@@ -20,7 +20,8 @@ FILES = ["index.html", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "ma
 DIRS = ["icons", "sprites", "vendor"]
 GRADLE = os.path.join(ROOT, "mobile", "android", "app", "build.gradle")
 # Not part of app updates: the apps keep their own service-worker stub, and these are only for GitHub.
-NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll"}
+NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattributes"}
+TEXT = (".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".svg", ".md")
 
 
 def native_build():
@@ -84,6 +85,18 @@ def main():
         f.write("# MLPTCG (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "
                 "for the Kayou My Little Pony Trading Card Game, as a static website.\n\nA fan-made tool, not affiliated with Kayou or Hasbro. "
                 "Card images and text belong to their owners. Deck data from PonyRec and DreamTCG; prices from PriceCharting and Sunshine Games.\n")
+    # Line endings: write text files with LF and tell git to store every file byte for byte, so what GitHub Pages
+    # serves matches update.json's hashes on any PC (Windows git otherwise converts CRLF/LF on commit).
+    for dp, dns, fns in os.walk(OUT):
+        dns[:] = [d for d in dns if d != ".git"]
+        for fn in fns:
+            if fn.endswith(TEXT):
+                fp = os.path.join(dp, fn)
+                b = open(fp, "rb").read()
+                if b"\r\n" in b:
+                    open(fp, "wb").write(b.replace(b"\r\n", b"\n"))
+    with open(os.path.join(OUT, ".gitattributes"), "w", newline="\n") as f:
+        f.write("* -text\n")
     version, changed = write_update_manifest(previous)
     total = sum(os.path.getsize(os.path.join(dp, fn)) for dp, _, fns in os.walk(OUT) if ".git" not in dp for fn in fns)
     print(f"Built {OUT} ({total / 1e6:.1f} MB), version {version}" + ("" if changed else " (no changes)"))
