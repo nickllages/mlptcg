@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine import Engine  # noqa: E402
 import ai  # noqa: E402
+import updater  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -335,8 +336,10 @@ def api_status(h, _):
     lan = [f"http://{ip}:{h.server.server_address[1]}" for ip in lan_addresses()] if admin and CFG["host"] == "0.0.0.0" else []
     if u:
         u["prefs"] = user_prefs(u["id"])
+    local = h.client_address[0] in ("127.0.0.1", "::1")  # the PC MLPTCG runs on
     h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
-                      "invite_code": CFG["invite_code"] if admin else None, "lan": lan})
+                      "invite_code": CFG["invite_code"] if admin else None, "lan": lan,
+                      "update": updater.status() if admin or local else None})
 
 
 def api_register(h, _):
@@ -776,6 +779,7 @@ def main():
         print(f"MLPTCG is already running on port {port}. Open http://localhost:{port}")
         return
     srv.daemon_threads = True
+    updater.start_background(CFG)
     print("MLPTCG is running.")
     print(f"  On this PC:      http://localhost:{port}")
     if host == "0.0.0.0":

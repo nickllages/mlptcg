@@ -13,6 +13,9 @@ if errorlevel 1 (
   )
 )
 
+rem Install an update downloaded last time (see server\updater.py).
+"%PY%" server\updater.py --apply
+
 start "" /B cmd /c "timeout /t 3 >nul & start http://localhost:8765"
 "%PY%" server\app.py
 pause

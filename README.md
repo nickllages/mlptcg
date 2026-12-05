@@ -26,7 +26,9 @@ Running it on your PC adds accounts, collections and the AI assistant.
 5. **Open MLPTCG.** The shortcut starts the server in the background and opens the app in its own window. If Windows asks whether to let Python through the firewall, allow it on **private networks** so phones on your Wi-Fi can connect.
 6. **Create your account.** Click **Sign in** (top right) → create an account. The first account needs no invite code and becomes the admin. Your account menu then shows the **invite code** and the **Wi-Fi address** to give friends.
 
-Everything you create stays on your PC in `db/harmony.db`; back that file up to keep everyone's decks and collections. To update later, download the new ZIP (or `git pull`) into the same folder: your `db/` and `config.json` are kept.
+Everything you create stays on your PC in `db/harmony.db`; back that file up to keep everyone's decks and collections.
+
+**Updates install themselves.** While MLPTCG runs it checks GitHub every few hours and downloads any new version in the background; the next time you open MLPTCG it installs it before starting. Your `db/` and `config.json` are never touched. See [Updates on the PC](#updates-on-the-pc).
 
 Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shortcut; it prints the address and invite code and stops when you close it.
 
@@ -81,7 +83,7 @@ Tailscale also gives your PC an HTTPS address, which Android needs for the full 
 - Failed sign-ins are throttled (8 tries per 10 minutes per username and address).
 - `db/` and `config.json` are in `.gitignore`, so accounts and the invite code never reach GitHub. Back up `db/harmony.db` to keep everyone's decks.
 
-`config.json` (created on first run):
+`config.json` (created on first run; add `"auto_update": false` to stop automatic updates):
 
 ```json
 { "host": "0.0.0.0", "port": 8765, "invite_code": "…", "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": true }
@@ -128,6 +130,7 @@ The data in `data/` was collected on 1 December 2026 from [PonyRec](https://pony
 server/app.py      HTTP server, accounts, decks, collection API (SQLite)
 server/engine.py   card search, replacement finder, strategy deck search, deck analysis
 server/ai.py       Ollama tool-calling assistant + built-in fallback
+server/updater.py  automatic updates for the PC app from GitHub
 web/               the app (index.html, app.js, styles.css, sprites/, icons/, manifest, service worker)
 data/              cards.json, decks.json, sprites.json, consensus-by-archetype.csv
 scripts/collect/   data collection scripts (PowerShell)
@@ -138,6 +141,19 @@ A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belon
 ## Mobile apps (Android and iOS)
 
 `mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.mlptcg`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). Building writes an installable test APK to `mobile/dist/` (build outputs aren't stored in this repo).
+
+### Updates on the PC
+
+`server/updater.py` keeps PC installs up to date from this repo's `main` branch, so nobody has to download the ZIP again:
+
+1. About 15 seconds after the server starts, and then every 6 hours, it asks GitHub for the newest commit.
+2. If it's newer, it downloads it: a ZIP install saves the new ZIP in `.updates/`; a `git clone` install runs `git fetch`.
+3. The app shows **A new version of MLPTCG has been downloaded** to the PC's own browser and to the admin.
+4. The next time MLPTCG opens, the launcher (`launch.ps1` or `Start MLPTCG.cmd`) installs it before starting the server. A ZIP install copies only the changed files and deletes files the new version dropped. A git install fast-forwards with `git merge --ff-only`, and only when the folder has no local changes.
+
+It never writes `db/`, `config.json`, `server.log`, `site/` or build folders. To publish a PC update, push to `main`. To turn updates off on a PC, add `"auto_update": false` to its `config.json`. By hand: `python server/updater.py` checks and installs right away (close MLPTCG first); `--check` only downloads.
+
+Installs downloaded before this updater existed need one last manual download.
 
 ### Over-the-air updates
 

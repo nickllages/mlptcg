@@ -148,6 +148,8 @@ async function refreshAccount() {
   try {
     const st = await api("GET", "/status");
     S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code; S.lan = st.lan || [];
+    if (st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
+      updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
     if (S.me) {
       const [c, dk] = await Promise.all([api("GET", "/collection"), api("GET", "/decks")]);
       S.own = c.collection || {}; S.decks = dk.decks || [];
