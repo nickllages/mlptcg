@@ -61,7 +61,7 @@ Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_sig
 
 ## Online edition (GitHub Pages)
 
-A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, separate from this private one). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
+A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
 
 To update it after changing the app or data:
 
