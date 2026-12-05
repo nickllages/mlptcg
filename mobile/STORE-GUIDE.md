@@ -17,7 +17,7 @@ From `mobile/`:
 | `npm run android:bundle` | `android/app/build/outputs/bundle/release/app-release.aab`, the file Google Play needs (signed once you've made an upload key) |
 | `powershell -File scripts/make-icons.ps1` | Regenerates all icons and splash screens |
 
-Before each store update, raise `versionCode` (and `versionName`) in `android/app/build.gradle`, and the version/build in Xcode.
+Before each store update, raise `versionCode` (and `versionName`) in `android/app/build.gradle`, and the version/build in Xcode. Web-only changes don't need a store update: `python scripts/publish_update.py` sends them to installed apps over the air (see the main README).
 
 ## Google Play
 

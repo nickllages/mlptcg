@@ -6,6 +6,7 @@ database, no config. Without the server the site runs browsing, consensus, top d
 
     python scripts/build_site.py
 """
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,37 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB, DATA, OUT = os.path.join(ROOT, "web"), os.path.join(ROOT, "data"), os.path.join(ROOT, "site")
 FILES = ["index.html", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "manifest.webmanifest", "privacy.html"]
-DIRS = ["icons", "sprites"]
+DIRS = ["icons", "sprites", "vendor"]
+GRADLE = os.path.join(ROOT, "mobile", "android", "app", "build.gradle")
+# Not part of app updates: the apps keep their own service-worker stub, and these are only for GitHub.
+NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll"}
+
+
+def native_build():
+    """The Android versionCode. Web updates are only offered to apps at least this new (update.json's minNative)."""
+    m = re.search(r"versionCode\s+(\d+)", open(GRADLE, encoding="utf-8").read()) if os.path.exists(GRADLE) else None
+    return int(m.group(1)) if m else 1
+
+
+def write_update_manifest(previous):
+    """update.json: what the Android/iOS apps compare against to download over-the-air updates.
+    The version only changes when a file changes, so rebuilding without changes doesn't push an update."""
+    files = {}
+    for dp, dns, fns in os.walk(OUT):
+        dns[:] = [d for d in dns if d != ".git"]
+        for fn in fns:
+            rel = os.path.relpath(os.path.join(dp, fn), OUT).replace(os.sep, "/")
+            if rel not in NOT_IN_UPDATE:
+                files[rel] = hashlib.sha256(open(os.path.join(dp, fn), "rb").read()).hexdigest()
+    files = dict(sorted(files.items()))
+    min_native = native_build()
+    if previous and previous.get("files") == files and previous.get("minNative") == min_native:
+        version = previous["version"]
+    else:
+        version = time.strftime("%Y.%m.%d.%H%M%S", time.gmtime())
+    with open(os.path.join(OUT, "update.json"), "w", encoding="utf-8") as f:
+        json.dump({"version": version, "minNative": min_native, "files": files}, f, indent=0)
+    return version, previous is None or previous.get("version") != version
 
 
 def data_js():
@@ -33,6 +64,10 @@ def data_js():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    try:
+        previous = json.load(open(os.path.join(OUT, "update.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
     for entry in os.listdir(OUT):  # keep the site's own .git folder
         if entry == ".git":
             continue
@@ -49,8 +84,10 @@ def main():
         f.write("# MLPTCG (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "
                 "for the Kayou My Little Pony Trading Card Game, as a static website.\n\nA fan-made tool, not affiliated with Kayou or Hasbro. "
                 "Card images and text belong to their owners. Deck data from PonyRec and DreamTCG; prices from PriceCharting and Sunshine Games.\n")
+    version, changed = write_update_manifest(previous)
     total = sum(os.path.getsize(os.path.join(dp, fn)) for dp, _, fns in os.walk(OUT) if ".git" not in dp for fn in fns)
-    print(f"Built {OUT} ({total / 1e6:.1f} MB)")
+    print(f"Built {OUT} ({total / 1e6:.1f} MB), version {version}" + ("" if changed else " (no changes)"))
+    return version, changed
 
 
 if __name__ == "__main__":

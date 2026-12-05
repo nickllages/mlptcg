@@ -703,6 +703,7 @@ function settle(g) {
 }
 async function commit(fn) {
   if (!G) return;
+  if (NET && NET.p2p) return p2pCommit(fn);
   if (!NET) {
     HIST.push(JSON.stringify(G)); if (HIST.length > 60) HIST.shift();
     const err = fn(G); if (typeof err === "string") { HIST.pop(); toast(err); return; }
@@ -741,10 +742,154 @@ async function poll() {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function leave() {
-  if (NET) NET.alive = false;
+  if (NET) { NET.alive = false; p2pClose(NET); }
   if (TUT) { SET.autoPay = TUT.pay; TUT = null; }
   NET = null; G = null; SEL = null; HIST = []; LOBBY.view = "home"; render();
 }
+
+/* ================= Peer-to-peer online rooms (no server needed) =================
+   Works from the website and the apps between players anywhere. The host's device keeps the official game state, the
+   way the server does for server rooms: the guest sends each move as a proposed new state plus the version it was based
+   on, and the host accepts it if nothing changed meanwhile, otherwise it sends back the current state and the guest
+   retries. PeerJS's free public broker introduces the two devices; the game data then goes device to device over WebRTC,
+   through PeerJS's relay servers when a direct link isn't possible. */
+const P2P_PREFIX = "mlptcg-room-";
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+let PEER_LIB = null;
+function loadPeer() {
+  const have = () => window.Peer || (window.peerjs && window.peerjs.Peer);
+  if (have()) return Promise.resolve(have());
+  return PEER_LIB || (PEER_LIB = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "vendor/peerjs.min.js";
+    sc.onload = () => have() ? res(have()) : rej(new Error("Online play didn't load."));
+    sc.onerror = () => { PEER_LIB = null; rej(new Error("Online play didn't load. Check your internet connection.")); };
+    document.head.appendChild(sc);
+  }));
+}
+function peerErr(e) {
+  const t = e && e.type;
+  if (t === "peer-unavailable") return "No open room with that code. Check the code, and that your friend still has the room open.";
+  if (t === "unavailable-id") return "That room code is taken.";
+  if (t === "network" || t === "server-error" || t === "socket-error" || t === "socket-closed") return "Couldn't reach the online play service. Check your internet connection.";
+  if (t === "browser-incompatible") return "This browser can't do online play. Try an up-to-date Chrome, Edge, Firefox or Safari.";
+  return (e && e.message) || "Connection problem.";
+}
+function newPeer(Peer, id) {
+  return new Promise((res, rej) => {
+    const pr = id ? new Peer(id, {debug: 0}) : new Peer({debug: 0});
+    const t = setTimeout(() => { pr.destroy(); rej(new Error("The online play service didn't answer. Try again.")); }, 15000);
+    pr.on("open", () => { clearTimeout(t); res(pr); });
+    pr.on("error", e => { clearTimeout(t); rej(Object.assign(new Error(peerErr(e)), {type: e && e.type})); });
+  });
+}
+const pubSeats = my => my.seats.map(x => x && {name: x.name, deck: {name: (x.deck || {}).name}});
+const okState = st => st && typeof st === "object" && Array.isArray(st.p) && st.p.length === 2 && Array.isArray(st.log);
+async function p2pHost(name, deck) {
+  const Peer = await loadPeer();
+  let peer = null, code = "";
+  for (let i = 0; i < 4 && !peer; i++) {
+    code = Array.from({length: 5}, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+    try { peer = await newPeer(Peer, P2P_PREFIX + code); } catch (e) { if (e.type !== "unavailable-id" || i === 3) throw e; }
+  }
+  stopLobbyPoll();
+  const my = NET = {code, seat: 0, version: 0, alive: true, p2p: {peer, conn: null}, seats: [{name, deck}, null]};
+  peer.on("connection", conn => {
+    if (NET !== my) { conn.close(); return; }
+    conn.on("data", m => hostMsg(my, conn, m));
+    conn.on("close", () => { if (NET === my && my.p2p.conn === conn) { my.p2p.conn = null; toast(`${(my.seats[1] || {}).name || "Your opponent"} disconnected. They can rejoin with code ${my.code}.`); render(); } });
+  });
+  peer.on("disconnected", () => { if (NET === my && my.alive) try { peer.reconnect(); } catch {} });
+  peer.on("error", e => { if (NET === my && e.type !== "peer-unavailable") toast(peerErr(e)); });
+  LOBBY.view = "wait"; render();
+}
+function hostMsg(my, conn, m) {
+  if (NET !== my || !m || typeof m !== "object") return;
+  if (m.t === "hello") {
+    const s1 = my.seats[1], cur = my.p2p.conn;
+    if (s1 ? s1.token !== m.token : false) { conn.send({t: "bye", why: "That room already has two players."}); setTimeout(() => conn.close(), 400); return; }
+    if (!s1) { const err = deckCheck(m.deck); if (err) { conn.send({t: "bye", why: "Your deck can't be used: " + err}); setTimeout(() => conn.close(), 400); return; } }
+    if (cur && cur !== conn) try { cur.close(); } catch {}
+    my.p2p.conn = conn;
+    my.seats[1] = s1 || {name: String(m.name || "Guest").slice(0, 24), deck: m.deck, token: String(m.token || "")};
+    conn.send({t: "state", seats: pubSeats(my), version: my.version, state: G});
+    if (s1) toast(`${s1.name} reconnected.`);
+    render(); return;
+  }
+  if (conn !== my.p2p.conn) return;
+  if (m.t === "propose") {
+    if (G && m.base === my.version && okState(m.state)) { my.version++; G = m.state; conn.send({t: "ok", id: m.id, version: my.version}); afterChange(); }
+    else conn.send({t: "reject", id: m.id, version: my.version, state: G});
+  }
+}
+function p2pBroadcast() {
+  const my = NET; if (!my || !my.p2p || my.seat !== 0) return;
+  const c = my.p2p.conn; if (c && c.open) c.send({t: "state", seats: pubSeats(my), version: my.version, state: G});
+}
+async function p2pJoin(code, name, deck) {
+  const Peer = await loadPeer();
+  const peer = await newPeer(Peer);
+  const tk = "hdl-p2p-" + code, token = lsGet(tk, null) || rid() + rid(); lsSet(tk, token);
+  stopLobbyPoll();
+  const my = NET = {code, seat: 1, version: -1, alive: true, p2p: {peer, conn: null, pend: {}, hello: {name, deck, token}}, seats: null};
+  try { await p2pConnect(my); } catch (e) { peer.destroy(); if (NET === my) NET = null; throw e; }
+  LOBBY.view = "wait"; render();
+}
+function p2pConnect(my) {
+  return new Promise((res, rej) => {
+    let done = false;
+    const fail = msg => { if (done) return; done = true; clearTimeout(t); rej(new Error(msg)); };
+    const conn = my.p2p.peer.connect(P2P_PREFIX + my.code, {reliable: true});
+    const t = setTimeout(() => fail("Couldn't connect to that room. Check the code, and that your friend still has it open."), 20000);
+    const onErr = e => fail(peerErr(e));
+    my.p2p.peer.once("error", onErr);
+    conn.on("open", () => { if (done) return; done = true; clearTimeout(t); my.p2p.peer.off("error", onErr); my.p2p.conn = conn; my.lost = false; conn.send(Object.assign({t: "hello"}, my.p2p.hello)); res(); });
+    conn.on("data", m => guestMsg(my, conn, m));
+    conn.on("close", () => { if (NET === my && my.p2p.conn === conn) { my.p2p.conn = null; my.lost = true; render(); toast("Lost the connection to the host. Press Reconnect to try again."); } });
+  });
+}
+function guestMsg(my, conn, m) {
+  if (NET !== my || !m || typeof m !== "object" || conn !== my.p2p.conn) return;
+  if (m.t === "state") {
+    if (m.seats) my.seats = m.seats;
+    if (okState(m.state) && m.version >= my.version) { my.version = m.version; G = m.state; }
+    else if (!m.state) { my.version = m.version; G = null; }
+    afterChange(); return;
+  }
+  if (m.t === "ok" || m.t === "reject") { const f = my.p2p.pend[m.id]; if (f) { delete my.p2p.pend[m.id]; f(m); } return; }
+  if (m.t === "bye") { toast(m.why || "The host closed the room."); leave(); }
+}
+async function p2pReconnect() {
+  const my = NET; if (!my || !my.p2p || my.seat !== 1 || my.p2p.conn) return;
+  try { if (my.p2p.peer.disconnected) my.p2p.peer.reconnect(); await p2pConnect(my); toast("Reconnected"); } catch (e) { toast(e.message); }
+}
+async function p2pCommit(fn) {
+  const my = NET;
+  if (my.seat === 0) {
+    const draft = JSON.parse(JSON.stringify(G));
+    const err = fn(draft); if (typeof err === "string") { toast(err); return; }
+    settle(draft); my.version++; G = draft; p2pBroadcast(); afterChange(); return;
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const c = my.p2p.conn; if (!c || !c.open) { toast("Not connected to the host. Press Reconnect."); return; }
+    const draft = JSON.parse(JSON.stringify(G));
+    const err = fn(draft); if (typeof err === "string") { toast(err); return; }
+    settle(draft);
+    const id = rid();
+    const r = await new Promise(res => { my.p2p.pend[id] = res; c.send({t: "propose", id, base: my.version, state: draft}); setTimeout(() => { if (my.p2p.pend[id]) { delete my.p2p.pend[id]; res(null); } }, 10000); });
+    if (NET !== my) return;
+    if (!r) { toast("The host didn't answer. Try that again."); return; }
+    if (r.t === "ok") { G = draft; my.version = r.version; afterChange(); return; }
+    if (okState(r.state)) { G = r.state; my.version = r.version; }
+  }
+  toast("The game was busy; try that again.");
+}
+function p2pClose(my) {
+  if (!my || !my.p2p) return;
+  const c = my.p2p.conn;
+  try { if (c && c.open && my.seat === 0) c.send({t: "bye", why: `${(my.seats[0] || {}).name || "The host"} closed the room.`}); } catch {}
+  setTimeout(() => { try { my.p2p.peer.destroy(); } catch {} }, 300);
+}
+window.addEventListener("beforeunload", e => { if (NET && NET.p2p && NET.seat === 0 && G && G.winner == null) { e.preventDefault(); e.returnValue = ""; } });
 
 /* ================= Rendering ================= */
 const root = () => $("#sim-root");
@@ -925,9 +1070,10 @@ function boardHtml() {
   const pk = phaseKey(g);
   const reveal = g.reveal && Date.now() - g.reveal.ts < 4500 ? `<div class="reveal"><div class="sc" style="--cw:110px">${art(g.reveal.id)}</div><div><b>${esc(nameOf(g.reveal.seat))} ${g.reveal.pre ? "revealed a Pre-plan" : "played"}</b><div style="font-family:var(--f-display);font-size:18px">${esc(CN(g.reveal.id).name)}</div><p>${esc(txt(CN(g.reveal.id)))}</p></div></div>` : "";
   const roomInfo = NET ? ` · Room <b class="mono">${esc(NET.code)}</b>` : g.goldfish ? " · Practice" : " · Solo";
+  const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
   return `<div class="sim-full" style="--scale:${SET.size}">
-    <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span><span class="sp"></span>
+    <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span>${link}<span class="sp"></span>
       ${!NET && !g.tut ? `<button class="sbtn sm" data-do="undo" ${HIST.length ? "" : "disabled"} aria-label="Undo">↶ Undo</button>` : ""}<button class="sbtn sm" data-do="menu" aria-haspopup="dialog">☰ Menu</button></div>
     <aside class="sim-insp" aria-label="Card details">${inspHtml()}</aside>
     <div class="sim-board" style="${bgCss("board", SET.board)}">
@@ -991,9 +1137,10 @@ function lobbyHtml() {
   const saved = lsGet("hdl-sim-game", null);
   const name = SET.name || (H.S.me ? H.S.me.username : "");
   if (LOBBY.view === "wait" && NET) {
-    const s1 = NET.seats && NET.seats[1];
-    return `<div class="head"><div><h1>Online table</h1><p>Send this room code to your friend. They open Play → Join a friend, and enter it.</p></div></div>
-      <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${s1 ? `<b>${esc(s1.name)}</b> joined with ${esc((s1.deck || {}).name || "a deck")}.` : "Waiting for your friend to join…"}</p>
+    const s0 = NET.seats && NET.seats[0], s1 = NET.seats && NET.seats[1];
+    const status = NET.seat === 0 ? (s1 ? `<b>${esc(s1.name)}</b> joined with ${esc((s1.deck || {}).name || "a deck")}.` : "Waiting for your friend to join…") : `Joined <b>${esc((s0 || {}).name || "your friend")}</b>'s room.`;
+    return `<div class="head"><div><h1>Online table</h1><p>${NET.seat === 0 ? "Send this room code to your friend. They open Play on the MLPTCG site or app, enter it under <b>Join with a code</b>, and press Join. Keep this page open while you play." : "Connected. The host starts the game."}</p></div></div>
+      <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${status}</p>
       ${NET.seat === 0 ? `<div class="btnrow"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
   }
   return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Exchange, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
@@ -1006,13 +1153,13 @@ function lobbyHtml() {
           <label id="l-odeck-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Opponent deck${sel("l-odeck", LOBBY.odeck)}</label>
           <label>Who goes first<select id="l-first"><option value="r">Random (rock-paper-scissors)</option><option value="0">Me</option><option value="1">Opponent</option></select></label>
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
-      ${!H.S.online ? `<div class="pane"><h2>Play a friend</h2><p>Online games run through the MLPTCG server on a PC. Open the app from that PC's address (or its Wi-Fi address on your phone) to challenge friends. Solo and hot-seat games work here.</p></div>` : `<div class="pane"><h2>Play a friend</h2><p>${H.S.me ? "Challenge anyone who's signed in right now, or use a room code." : "Both of you need this app open on a device that can reach the server (same Wi-Fi or Tailscale). Sign in to challenge friends directly."}</p>
+      <div class="pane"><h2>Play a friend online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: create a room and send your friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
-          ${H.S.me ? `<div id="l-online">${onlineHtml()}</div>` : ""}
+          ${H.S.me && H.S.online ? `<div id="l-online">${onlineHtml()}</div>` : ""}
           <label>Your name<input id="l-name" value="${esc(name)}" placeholder="Name shown at the table" ${H.S.me ? "readonly" : ""}></label>
           <div class="btnrow"><button class="btn primary" id="l-create">Create a room</button></div>
           <label>Or join with a code<input id="l-code" placeholder="e.g. K7Q2M" maxlength="5" style="text-transform:uppercase;letter-spacing:.2em"></label>
-          <div class="err" id="l-nerr"></div><button class="btn" id="l-join">Join a friend</button></div></div>`}
+          <div class="err" id="l-nerr"></div><button class="btn" id="l-join">Join</button></div></div>
       <div class="pane"><h2>Harmony payment</h2><p>How Scenes get tapped when you play a card.</p>
         <div class="seg" id="l-pay"><button data-v="auto" aria-pressed="${SET.autoPay}">Automatic</button><button data-v="manual" aria-pressed="${!SET.autoPay}">Manual (I tap Scenes)</button></div>
         <p style="margin-top:10px;font-size:13px">Automatic taps face-down Scenes first so face-up ones stay ready for Inspo Boost. Manual asks you to click the Scenes yourself before the card resolves.</p>
@@ -1052,9 +1199,9 @@ function bindLobby() {
     const o = opt($("#l-ndeck").value), d = o && o.deck(); const err = deckCheck(d); if (err) { $("#l-nerr").textContent = err; return; }
     const nm = nameVal();
     gate(async () => {
-      const r = await net("POST", "/rooms", {name: nm, deck: {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}});
-      if (r.status !== 200) { const ne = $("#l-nerr"); if (ne) ne.textContent = r.json.error || "Couldn't create a room. Is the server running?"; return; }
-      stopLobbyPoll(); NET = {code: r.json.code, token: r.json.token, seat: 0, version: -1, alive: true, myDeck: d}; LOBBY.view = "wait"; render(); poll();
+      const b = $("#l-create"); if (b) { b.disabled = true; b.textContent = "Opening a room…"; }
+      try { await p2pHost(nm, {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}); }
+      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b) { b.disabled = false; b.textContent = "Create a room"; } }
     });
   });
   on("l-join", "click", () => {
@@ -1062,9 +1209,9 @@ function bindLobby() {
     const code = ($("#l-code").value || "").trim().toUpperCase(); if (code.length !== 5) { $("#l-nerr").textContent = "Room codes have 5 characters."; return; }
     const nm = nameVal();
     gate(async () => {
-      const r = await net("POST", `/rooms/${code}/join`, {name: nm, deck: {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}});
-      if (r.status !== 200) { const ne = $("#l-nerr"); if (ne) ne.textContent = r.json.error || "Couldn't join."; else toast(r.json.error || "Couldn't join."); return; }
-      stopLobbyPoll(); NET = {code, token: r.json.token, seat: r.json.seat, version: -1, alive: true}; LOBBY.view = "wait"; render(); poll();
+      const b = $("#l-join"); if (b) { b.disabled = true; b.textContent = "Connecting…"; }
+      try { await p2pJoin(code, nm, {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}); }
+      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b) { b.disabled = false; b.textContent = "Join"; } }
     });
   });
   on("l-cancel", "click", leave);
@@ -1112,6 +1259,11 @@ function enterRoom(code, token, seat, auto) {
 }
 async function startNetGame() {
   if (!NET || NET.starting) return; const s = NET.seats || []; if (!s[0] || !s[1]) return;
+  if (NET.p2p) {
+    if (NET.seat !== 0) return;
+    G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1, sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
+    NET.version++; HIST = []; SEL = null; webLandscape(); p2pBroadcast(); render(); return;
+  }
   NET.starting = true;
   const g = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1, sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
   const r = await net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: g});
@@ -1286,12 +1438,14 @@ function onDo(a) {
   if (a === "leave") { if (g && g.tut) { leave(); return; } if (NET || (g && g.winner == null && !confirmLeave)) { confirmLeaveModal(); return; } leave(); return; }
   if (a === "settings") { openSettings(); return; }
   if (a === "menu") { openMenu(); return; }
+  if (a === "reconnect") { p2pReconnect(); return; }
   if (a === "undo") { onTool("undo"); return; }
   if (a === "zoom") { if (PREVIEW) openModal(`<div class="zoomcard">${art(PREVIEW)}</div><div class="btnrow" style="justify-content:center"><button class="btn primary" data-close>Close</button></div>`); return; }
   if (a === "tutnext") { tutNext(); return; }
   if (a === "tutend") { finishTutorial(); return; }
   if (a === "flip") { VIEW = other(viewSeat()); SET.follow = false; saveSet(); render(); return; }
   if (a === "rematch") {
+    if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
     if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
     const d = [0, 1].map(s => g.p[s].empty ? null : rebuildDeck(g.p[s]));
     G = setupGame(d, [g.p[0].name, g.p[1].name], {first: g.goldfish ? 0 : (Math.random() < .5 ? 0 : 1), goldfish: g.goldfish}); if (G.goldfish) G.p[1].mull = false; HIST = []; afterChange(); return;

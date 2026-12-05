@@ -2,11 +2,11 @@
 
 A deck builder, card database, tournament decklist browser, per-archetype card consensus, game simulator and local AI assistant for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
 
-**Just want to look around?** The online edition runs in any browser with nothing to install: **https://nickllages.github.io/mlptcg-site/** (card database, prices, consensus, top decks, deck builder and solo play).
+**Just want to look around?** The online edition runs in any browser with nothing to install: **https://nickllages.github.io/mlptcg-site/** (card database, prices, consensus, top decks, deck builder, solo play and **online play with anyone through a room code**).
 
 ## Download and set up (Windows)
 
-Running it on your PC adds accounts, collections, the AI assistant and online play with friends.
+Running it on your PC adds accounts, collections and the AI assistant.
 
 1. **Download the app.** On this page click **Code → Download ZIP** and unzip it somewhere permanent, such as `C:\Users\<you>\mlptcg`. Or, with Git installed:
    ```powershell
@@ -53,13 +53,13 @@ Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shor
 - **Rules handled for you:** shuffle, 5-card hands with one mulligan (first player decides first), 4 face-down Plans, starting Scenes (first player's face-down), draw/untap/add-Scene each turn, no Exchange on each player's first turn, the column-by-column Exchange in the first player's order, ties retiring both, Advance Story / Disrupt Plan (lowest Plan; Pre-plans resolve), the 10-card hand limit, deck-out and Stage IV wins.
 - **Card effects run automatically** when the parser can read them (about 77% of released cards, 79% of cards in real decklists): draws, discards, +/− Inspiration, retiring with conditions, Treats, Rest Zone recursion, reveals, Scene effects, Inspo Boosts, "for each" and "while" bonuses, Item bonuses and granted abilities, Story stage effects. You pick targets by clicking highlighted cards. Anything it can't read appears as a **Resolve by hand** prompt with the card text.
 - **Harmony payment:** Automatic (taps face-down Scenes first so face-up ones stay ready for Inspo Boost) or Manual (you click the Scenes). Switch it in Play or in Table & sleeves.
-- **Modes:** practice with no opponent, hot-seat both sides, room codes, or **challenge any signed-in friend** from the "Signed-in players online" list. Games in progress show a Resume button.
+- **Modes:** practice with no opponent, hot-seat both sides, or **play a friend online**: one player taps **Create a room** and sends the 5-letter code, the other taps **Join**. It works from the website and the apps, on any network, with no PC or server: the two devices connect directly (peer-to-peer through the free PeerJS service, with a relay when a network blocks direct connections). The player who created the room keeps the game, so if they close the page the game ends; the other player can reload or lose signal and rejoin. On your own server you can also **challenge any signed-in friend** from the "Signed-in players online" list.
 - **Table & sleeves:** 8 themed backgrounds and playmats, 6 sleeves, or upload your own images (kept on that device), plus card size and animations.
 - **Layout:** the card you tap shows on the left (picture, live cost and Inspiration, text); the turn prompt and the selected card's actions are on the right, never under your hand. Tap a card then a glowing slot, or drag it. Extras (draw, search, shuffle, concede, table styles) live in **☰ Menu**.
 - **Phones:** works with touch, and the table turns to landscape during a game (the rest of the app works either way).
 - **Tutorial:** a short guided practice game runs before your first match. It's saved to your account, so other devices skip it; replay it from Play or the Menu.
 
-Online games live in the server's memory: restarting the server ends them.
+Challenges between signed-in players live in the server's memory: restarting the server ends them. Room-code games don't touch the server.
 
 ## Running it (details)
 
@@ -91,17 +91,15 @@ Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_sig
 
 ## Online edition (GitHub Pages)
 
-A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo/hot-seat play. Accounts, collections, the AI assistant and online play need the app on your PC.
+A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo, hot-seat and room-code online play. Accounts, collections and the AI assistant need the app on your PC.
 
-To update it after changing the app or data:
+To publish an update after changing the app or data, run one command:
 
+```powershell
+python scripts/publish_update.py
 ```
-python scripts/build_site.py
-cd site
-git add -A
-git commit -m "Update site"
-git push
-```
+
+It rebuilds `site/`, commits it and pushes it to GitHub Pages. That updates the website and also every installed Android and iOS app (see [Over-the-air updates](#over-the-air-updates)). The first time on a new PC, clone the site repo into `site/`: `git clone https://github.com/nickllages/mlptcg-site.git site`.
 
 ## Card prices
 
@@ -140,3 +138,17 @@ A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belon
 ## Mobile apps (Android and iOS)
 
 `mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.mlptcg`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). Building writes an installable test APK to `mobile/dist/` (build outputs aren't stored in this repo).
+
+### Over-the-air updates
+
+The apps update themselves from the website, so people don't need to download a new version for each change:
+
+1. When the app opens, it checks `https://nickllages.github.io/mlptcg-site/update.json` (a list of the site's files with their SHA-256 hashes).
+2. If the website is newer, it downloads only the files that changed, checks each hash, and saves the new version on the phone.
+3. A bar says **An update is ready**; it switches the next time the app opens, or right away with **Restart now**.
+4. If the new version fails to start twice, the app goes back to the version it shipped with.
+
+`python scripts/publish_update.py` is all it takes to send one. Changes to the website files (HTML, JS, CSS, card data, images) travel this way. Changes to the native side don't: adding or updating a Capacitor plugin, the app icon, permissions or `capacitor.config.json`. For those, raise `versionCode` in `mobile/android/app/build.gradle`, publish the update, and release a new build through the store. `update.json` records that `versionCode` as `minNative`, so older apps aren't sent web files they can't run; they show "A new version is in the app store" instead. Installing a store update always resets the app to the files in that build.
+
+Apps from version 1.1 (`versionCode` 2) on can update this way; anyone on the 1.0 test build has to install the new build once.
+

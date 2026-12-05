@@ -347,3 +347,7 @@ tbody tr:hover{background:var(--sunk)}
 .cw-chips button{font-size:12px;padding:5px 9px}
 @media (max-width:860px){.coachwin{left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));width:auto;max-height:58vh}.coachwin.collapsed{left:auto}}
 .price-tag{display:inline-block;font-size:11px;font-weight:800;padding:0 6px;border-radius:6px;background:var(--gold-soft);color:var(--gold);font-variant-numeric:tabular-nums}
+
+/* app update bar (Android/iOS over-the-air updates) */
+.ota-bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:10px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px);font-size:14px}
+.ota-bar span{flex:1}

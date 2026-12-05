@@ -1014,6 +1014,77 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); instal
 $("#install-btn").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); installEvt = null; $("#install-btn").style.display = "none"; });
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+/* Over-the-air updates for the Android and iOS apps.
+   The apps ship with a copy of the website. On start they compare that copy's update.json with the live site's. When
+   the site is newer, they download only the files that changed into app storage (checking each file's SHA-256) and
+   switch to them on the next start, or right away from the "Restart" bar. The new copy confirms itself once it has
+   started; a copy that never starts is dropped, so a bad update can't lock the app. Installing a new app version from a
+   store resets to the copy inside it (Capacitor does this), and update.json's minNative keeps web updates that need
+   newer native code away from older apps. Publish an update with: python scripts/publish_update.py */
+const UPDATE_SITE = "https://nickllages.github.io/mlptcg-site/";
+const capPlugins = () => (window.Capacitor && window.Capacitor.Plugins) || {};
+// Where downloaded copies live. iOS only restores a saved copy from Library/NoCloud/ionic_built_snapshots.
+const otaDir = v => window.Capacitor && Capacitor.getPlatform && Capacitor.getPlatform() === "ios"
+  ? {directory: "LIBRARY", path: "NoCloud/ionic_built_snapshots" + (v ? "/" + v : "")} : {directory: "DATA", path: "ota" + (v ? "/" + v : "")};
+const sha256hex = async buf => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", buf)), b => b.toString(16).padStart(2, "0")).join("");
+function b64(buf) { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+async function getJson(url) { const r = await fetch(url, {cache: "no-store"}); if (!r.ok) throw new Error(r.status); return r.json(); }
+function updateBar(msg, btn, fn) {
+  let bar = $("#ota-bar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "ota-bar"; bar.className = "ota-bar"; bar.setAttribute("role", "status"); document.body.appendChild(bar); }
+  bar.innerHTML = `<span>${esc(msg)}</span>${btn ? `<button class="btn small primary">${esc(btn)}</button>` : ""}<button class="btn icon small" aria-label="Dismiss">×</button>`;
+  if (btn) bar.querySelector(".primary").onclick = fn;
+  bar.querySelector("[aria-label=Dismiss]").onclick = () => bar.remove();
+}
+async function otaStart() {
+  const P = capPlugins(); if (!IS_NATIVE || !P.WebView || !P.Filesystem) return;
+  let local; try { local = await getJson("update.json"); } catch { return; }
+  const pend = lsGet("hdl-ota-pending", null);
+  if (pend && pend.version === local.version) {
+    // Running the downloaded copy and it started fine: keep it for future starts, tidy older copies.
+    try { await P.WebView.persistServerBasePath(); } catch {}
+    lsSet("hdl-ota-pending", null); toast("Updated to the latest version");
+    try { const d = await P.Filesystem.readdir(otaDir()); for (const f of d.files || []) { const n = f.name || f; if (n !== local.version) await P.Filesystem.rmdir({...otaDir(n), recursive: true}).catch(() => {}); } } catch {}
+  } else if (pend && pend.version > local.version) {
+    // Started twice without confirming itself: drop it and don't download that version again.
+    if ((pend.tries || 0) >= 2) { lsSet("hdl-ota-pending", null); lsSet("hdl-ota-bad", pend.version); P.Filesystem.rmdir({...otaDir(pend.version), recursive: true}).catch(() => {}); }
+    else { pend.tries = (pend.tries || 0) + 1; lsSet("hdl-ota-pending", pend); try { await P.WebView.setServerBasePath({path: pend.path}); return; } catch {} }
+  }
+  setTimeout(() => otaCheck(local).catch(() => {}), 4000);
+}
+async function otaCheck(local) {
+  const P = capPlugins();
+  const remote = await getJson(UPDATE_SITE + "update.json?t=" + Date.now());
+  if (!remote || !remote.version || !remote.files || remote.version <= local.version || remote.version === lsGet("hdl-ota-bad", null)) return;
+  const info = P.App ? await P.App.getInfo().catch(() => null) : null;
+  if ((remote.minNative || 0) > (parseInt(info && info.build, 10) || 0)) { updateBar("A new version of MLPTCG is available in the app store."); return; }
+  const pend = lsGet("hdl-ota-pending", null);
+  if (pend && pend.version === remote.version) { offerRestart(pend); return; }
+  const {directory, path: dir} = otaDir(remote.version), files = local.files || {};
+  for (const [path, hash] of Object.entries(remote.files)) {
+    if (!/^[\w.\-\/]+$/.test(path) || path.includes("..")) continue;
+    const same = files[path] === hash;
+    const r = await fetch(same ? path : UPDATE_SITE + path + "?v=" + hash.slice(0, 12), {cache: "no-store"});
+    if (!r.ok) throw new Error("download failed: " + path);
+    const buf = await r.arrayBuffer();
+    if (await sha256hex(buf) !== hash) throw new Error("file check failed: " + path);
+    await P.Filesystem.writeFile({path: dir + "/" + path, data: b64(buf), directory, recursive: true});
+  }
+  // Keep the app's own service-worker stub, then write the manifest last so a half-finished download is never used.
+  await P.Filesystem.writeFile({path: dir + "/sw.js", data: b64(await (await fetch("sw.js")).arrayBuffer()), directory, recursive: true});
+  await P.Filesystem.writeFile({path: dir + "/update.json", data: JSON.stringify(remote), directory, encoding: "utf8", recursive: true});
+  const uri = (await P.Filesystem.getUri({path: dir, directory})).uri;
+  const next = {version: remote.version, path: decodeURIComponent(uri.replace(/^file:\/\//, "")), tries: 0};
+  lsSet("hdl-ota-pending", next); offerRestart(next);
+}
+function offerRestart(p) {
+  updateBar("An update is ready. It installs the next time you open MLPTCG.", "Restart now", async () => {
+    const P = capPlugins(); p.tries = (p.tries || 0) + 1; lsSet("hdl-ota-pending", p);
+    try { await P.WebView.setServerBasePath({path: p.path}); } catch { toast("Couldn't restart; the update installs next time."); }
+  });
+}
+
 route();
 refreshAccount().then(route);
+otaStart();
 })();

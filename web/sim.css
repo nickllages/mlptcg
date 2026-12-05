@@ -295,3 +295,7 @@ details.logbox .log{margin-top:7px}
   .reveal{padding:10px 12px}
 }
 @media (prefers-reduced-motion: reduce){.sc,.reveal,.slot.target,.tut-hl,.tut{transition:none;animation:none}}
+/* online connection indicator in the top bar */
+.netchip{font-size:11px;font-weight:800;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.netchip.ok{background:rgba(124,242,156,.15);color:#7CF29C}
+.netchip.warn{background:rgba(255,138,155,.16);color:#FF8A9B}
