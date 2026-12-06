@@ -16,7 +16,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB, DATA, OUT = os.path.join(ROOT, "web"), os.path.join(ROOT, "data"), os.path.join(ROOT, "site")
-FILES = ["index.html", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "manifest.webmanifest", "privacy.html"]
+FILES = ["index.html", "cloud.js", "app.js", "styles.css", "sim.js", "sim.css", "sw.js", "manifest.webmanifest", "privacy.html"]
 DIRS = ["icons", "sprites", "vendor"]
 GRADLE = os.path.join(ROOT, "mobile", "android", "app", "build.gradle")
 # Not part of app updates: the apps keep their own service-worker stub, and these are only for GitHub.

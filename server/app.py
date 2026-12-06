@@ -550,11 +550,37 @@ def api_buildable(h, _):
     h.send_json(200, {"decks": ENGINE.buildable(h.owned(u), limit=None)})
 
 
+def owned_from(h, u, b):
+    """The signed-in user's collection: from this server's database, or sent by the app (cloud accounts)."""
+    if u:
+        return h.owned(u)
+    sent = b.get("owned")
+    if isinstance(sent, dict):
+        return {ENGINE.key(str(k)[:40]): int(v) for k, v in list(sent.items())[:5000] if str(v).isdigit() and 0 < int(v) <= 999}
+    return None
+
+
+def api_local_export(h, _):
+    """Hands an old local account's decks and collection to the app, so it can copy them into a cloud account."""
+    b = h.body()
+    name, pw = (b.get("username") or "").strip(), b.get("password") or ""
+    key = name.lower() + "|" + h.client_address[0]
+    if throttled(key):
+        raise ApiError(429, "Too many failed attempts. Wait 10 minutes and try again.")
+    row = db().execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
+    ok = bool(row) and hmac.compare_digest(hash_password(pw, row["pw_salt"], row["pw_rounds"])[0], row["pw_hash"])
+    note_fail(key, ok)
+    if not ok:
+        raise ApiError(401, "Wrong username or password for this PC's MLPTCG.")
+    decks = [json.loads(r["data"]) for r in db().execute("SELECT data FROM decks WHERE user_id = ?", (row["id"],))]
+    h.send_json(200, {"decks": decks, "collection": h.owned(row)})
+
+
 def api_tool(h, name):
     """Direct access to the engine tools (used by the assistant's quick actions)."""
     u = h.current_user()
     b = h.body()
-    owned = h.owned(u)
+    owned = owned_from(h, u, b)
     h.send_json(200, ai.run_tool(ENGINE, name, b, owned))
 
 
@@ -564,7 +590,7 @@ def api_chat(h, _):
     msgs = [m for m in (b.get("messages") or []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)][-12:]
     if not msgs:
         raise ApiError(400, "Say something first.")
-    h.send_json(200, ai.chat(ENGINE, CFG, msgs, h.owned(u), b.get("deck")))
+    h.send_json(200, ai.chat(ENGINE, CFG, msgs, owned_from(h, u, b), b.get("deck")))
 
 
 # ---------------- online game rooms (simulator) ----------------
@@ -770,6 +796,7 @@ ROUTES = {
     ("POST", "/api/tool/:id"): api_tool,
     ("POST", "/api/chat"): api_chat,
     ("GET", "/api/ai/setup"): api_ai_setup_get,
+    ("POST", "/api/local/export"): api_local_export,
     ("POST", "/api/ai/setup"): api_ai_setup_post,
 }
 

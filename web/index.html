@@ -48,6 +48,7 @@
       </div>
       <div class="mi" data-views="play"><a class="mbtn" href="#play" data-view="play">Play</a></div>
       <div class="mi" data-views="rules"><a class="mbtn" href="#rules" data-view="rules">How to Play</a></div>
+      <div class="mi" data-views="download"><a class="mbtn" href="#download" data-view="download">Download</a></div>
     </nav>
     <button class="themebtn" id="themebtn" aria-label="Colour theme" title="Colour theme"></button>
     <button class="userbtn" id="userbtn">Sign in</button>
@@ -259,6 +260,43 @@
   </section>
 
   <!-- RULES -->
+  <section class="view" id="v-download" hidden>
+    <div class="head">
+      <div>
+        <h1>Download MLPTCG</h1>
+        <p>Everything on this website also runs as an app. The app adds the AI deck assistant, works offline, and updates itself, so you only download it once.</p>
+      </div>
+    </div>
+    <div class="dl-grid">
+      <article class="dl-card live">
+        <div class="dl-top"><span class="dl-ico" aria-hidden="true">⊞</span><div><h2>Windows</h2><span class="tag ok">Available now</span></div></div>
+        <p>Windows 10 or 11. About 30 MB, plus Python (free).</p>
+        <ol class="dl-steps">
+          <li><b>Install Python 3.12 or newer</b> from <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">python.org</a>. In the installer, tick <b>Add python.exe to PATH</b>.</li>
+          <li><b>Download MLPTCG</b> with the button below, then right-click the ZIP → <b>Extract All…</b> into a folder you'll keep, such as <span class="mono">Documents\MLPTCG</span>.</li>
+          <li>In that folder, open <span class="mono">scripts</span>, right-click <span class="mono">create-shortcut.ps1</span> → <b>Run with PowerShell</b>. This adds MLPTCG to your Desktop and Start Menu.</li>
+          <li><b>Open MLPTCG</b> from the Desktop and sign in with your MLPTCG account (or create one). Your decks and collection follow you between the app, this website and your phone.</li>
+        </ol>
+        <p class="muted" style="font-size:13px">If Windows asks about the firewall, allow private networks so phones on your Wi-Fi can connect. Want the AI assistant? Open <b>Assistant</b> in the app and press <b>Set up the AI</b>.</p>
+        <a class="btn primary dl-btn" href="https://github.com/nickllages/mlptcg/archive/refs/heads/main.zip" rel="noopener">Download for Windows (.zip)</a>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">Free and open source: <a href="https://github.com/nickllages/mlptcg" target="_blank" rel="noopener">github.com/nickllages/mlptcg</a></p>
+      </article>
+      <article class="dl-card soon">
+        <div class="dl-top"><span class="dl-ico" aria-hidden="true">▶</span><div><h2>Android</h2><span class="tag">Coming soon</span></div></div>
+        <p>The Android app is in testing and coming to Google Play.</p>
+      </article>
+      <article class="dl-card soon">
+        <div class="dl-top"><span class="dl-ico" aria-hidden="true"></span><div><h2>iPhone and iPad</h2><span class="tag">Coming soon</span></div></div>
+        <p>Coming to the App Store.</p>
+      </article>
+      <article class="dl-card soon">
+        <div class="dl-top"><span class="dl-ico" aria-hidden="true">🐧</span><div><h2>Linux</h2><span class="tag">Coming soon</span></div></div>
+        <p>A Linux version is planned.</p>
+      </article>
+    </div>
+    <p class="muted dl-web">No download needed to play: this website has the card database, deck builder and online play with friends. <a href="#play">Play now</a></p>
+  </section>
+
   <section class="view" id="v-rules" hidden>
     <div class="head">
       <div>
@@ -339,6 +377,7 @@
 
 <div id="layer"></div>
 <script src="data.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
 <link rel="stylesheet" href="sim.css">
 <script src="sim.js"></script>

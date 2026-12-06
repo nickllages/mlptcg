@@ -709,6 +709,7 @@ function finishSetup(g) {
 
 /* ================= Commit / network ================= */
 async function net(method, path, body) {
+  if (H.S.cloud && path === "/prefs") { try { return {status: 200, json: await H.api(method, path, body)}; } catch (e) { return {status: e.status || 500, json: {error: e.message}}; } }
   const base = H.apiBase ? H.apiBase() : "";
   const r = await fetch(base + "api" + path, {method, credentials: base ? "omit" : "same-origin", headers: Object.assign(body ? {"Content-Type": "application/json"} : {}, H.authHeaders ? H.authHeaders() : {}), body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
@@ -797,9 +798,12 @@ function peerErr(e) {
   if (t === "browser-incompatible") return "This browser can't do online play. Try an up-to-date Chrome, Edge, Firefox or Safari.";
   return (e && e.message) || "Connection problem.";
 }
-function newPeer(Peer, id) {
+async function newPeer(Peer, id) {
+  // Relay (TURN) servers let players on mobile data or strict networks connect; cloud.js fetches short-lived ones.
+  const iceServers = window.MLPCloud ? await MLPCloud.iceServers() : null;
+  const opts = iceServers ? {debug: 0, config: {iceServers}} : {debug: 0};
   return new Promise((res, rej) => {
-    const pr = id ? new Peer(id, {debug: 0}) : new Peer({debug: 0});
+    const pr = id ? new Peer(id, opts) : new Peer(opts);
     const t = setTimeout(() => { pr.destroy(); rej(new Error("The online play service didn't answer. Try again.")); }, 15000);
     pr.on("open", () => { clearTimeout(t); res(pr); });
     pr.on("error", e => { clearTimeout(t); rej(Object.assign(new Error(peerErr(e)), {type: e && e.type})); });
@@ -1196,7 +1200,7 @@ function lobbyHtml() {
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
       <div class="pane"><h2>Play a friend online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: create a room and send your friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
-          ${H.S.me && H.S.online ? `<div id="l-online">${onlineHtml()}</div>` : ""}
+          ${H.S.me && H.S.online && !H.S.cloud ? `<div id="l-online">${onlineHtml()}</div>` : ""}
           <label>Your name<input id="l-name" value="${esc(name)}" placeholder="Name shown at the table" ${H.S.me ? "readonly" : ""}></label>
           <div class="btnrow"><button class="btn primary" id="l-create">Create a room</button></div>
           <label>Or join with a code<input id="l-code" placeholder="e.g. K7Q2M" maxlength="5" style="text-transform:uppercase;letter-spacing:.2em"></label>
@@ -1276,7 +1280,7 @@ function onlineHtml() {
 function renderOnline() { const el = $("#l-online"); if (el) el.innerHTML = onlineHtml(); }
 function stopLobbyPoll() { if (LP) LP.alive = false; LP = null; }
 function startLobbyPoll() {
-  if (LP || !H.S.me || !SHOWN || G || NET) return;
+  if (LP || !H.S.me || H.S.cloud || !SHOWN || G || NET) return;
   const my = LP = {ver: -1, alive: true};
   (async () => {
     while (LP === my && my.alive && SHOWN && !G && !NET && H.S.me) {

@@ -2,11 +2,13 @@
 
 A deck builder, card database, tournament decklist browser, per-archetype card consensus, game simulator and local AI assistant for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
 
-**Just want to look around?** The online edition runs in any browser with nothing to install: **https://nickllages.github.io/mlptcg-site/** (card database, prices, consensus, top decks, deck builder, solo play and **online play with anyone through a room code**).
+**Just want to look around?** The online edition runs in any browser with nothing to install: **https://nickllages.github.io/mlptcg-site/** (card database, prices, consensus, top decks, deck builder, your account and collection, solo play and **online play with anyone through a room code**). Its **Download** page walks you through installing the app.
+
+**One account everywhere.** Accounts live online, so the same username and password work on the website, the phone apps and any PC, with your decks, collection and settings following you. No email is needed. See [Accounts and data](#accounts-and-data).
 
 ## Download and set up (Windows)
 
-Running it on your PC adds accounts, collections and the AI assistant.
+Running it on your PC adds the AI assistant and works offline. The website's **Download** page has these same steps.
 
 1. **Download the app.** On this page click **Code → Download ZIP** and unzip it somewhere permanent, such as `C:\Users\<you>\mlptcg`. Or, with Git installed:
    ```powershell
@@ -20,9 +22,7 @@ Running it on your PC adds accounts, collections and the AI assistant.
    ```
    This adds an **MLPTCG** shortcut to your Desktop and Start Menu.
 5. **Open MLPTCG.** The shortcut starts the server in the background and opens the app in its own window. If Windows asks whether to let Python through the firewall, allow it on **private networks** so phones on your Wi-Fi can connect.
-6. **Create your account.** Click **Sign in** (top right) → create an account. The first account needs no invite code and becomes the admin. Your account menu then shows the **invite code** and the **Wi-Fi address** to give friends.
-
-Everything you create stays on your PC in `db/harmony.db`; back that file up to keep everyone's decks and collections.
+6. **Sign in.** Click **Sign in** (top right) and use your MLPTCG account, or create one: just a username and password. If you used MLPTCG on this PC before online accounts existed, your account menu offers **Copy its decks and collection here**, which moves your old local decks and collection into your online account.
 
 **Updates install themselves.** While MLPTCG runs it checks GitHub every few hours and downloads any new version in the background; the next time you open MLPTCG it installs it before starting. Your `db/` and `config.json` are never touched. See [Updates on the PC](#updates-on-the-pc).
 
@@ -30,7 +30,7 @@ Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shor
 
 ### Friends and phones
 
-- **Friends on your Wi-Fi:** they open the Wi-Fi address from your account menu (e.g. `http://192.168.1.20:8765`) in any browser and create an account with your invite code.
+- **Friends:** they can simply use the website or their own app with their own account. To share your PC's AI assistant, they open the Wi-Fi address from your account menu (e.g. `http://192.168.1.20:8765`) in any browser.
 - **Phones:** open that same address, then on iPhone use Safari → Share → **Add to Home Screen**, or on Android use Chrome → ⋮ → **Install app**. The Android app (see [Mobile apps](#mobile-apps-android-and-ios)) can also connect to your PC from **Connect to your server**.
 - **Away from home:** your PC has to be reachable. A private network like [Tailscale](https://tailscale.com) (free for personal use) connects your phone or a friend's device to your PC from anywhere.
 
@@ -76,11 +76,14 @@ Tailscale also gives your PC an HTTPS address, which Android needs for the full 
 
 ## Accounts and data
 
-- Everything is stored in **`db/harmony.db`** (SQLite): `users`, `sessions`, `decks`, `collection`.
-- Passwords are hashed with salted PBKDF2-SHA256 (240,000 rounds). Session cookies are random tokens stored only as SHA-256 hashes, `HttpOnly`, `SameSite=Strict`, 30-day expiry.
-- No email or other personal details are collected.
-- Failed sign-ins are throttled (8 tries per 10 minutes per username and address).
-- `db/` and `config.json` are in `.gitignore`, so accounts and the invite code never reach GitHub. Back up `db/harmony.db` to keep everyone's decks.
+Accounts, decks, collections and settings are stored online in a free [Supabase](https://supabase.com) project (Postgres), so they work from every device.
+
+- **Usernames only.** Supabase logins look like email addresses, so the app signs you in as `<username>@players.mlptcg.example`, a reserved address that never receives mail. No real email or other personal details are collected.
+- **Passwords** are handled by Supabase Auth (bcrypt-hashed; at least 8 characters). Each device keeps a session token in the browser's storage and refreshes it automatically.
+- **Row-level security:** every table only lets a signed-in person read and change their own rows; visitors who aren't signed in can't read any table. The URL and publishable key in `web/cloud.js` are public by design.
+- **Setup files:** `cloud/schema.sql` creates the tables, security rules and the profile trigger (the first account becomes the admin). `cloud/functions/turn-credentials/` is the Edge Function that hands out short-lived relay logins for online games (see below).
+- **Online games** connect players directly (WebRTC through PeerJS). When two networks can't reach each other directly, the game goes through a [Cloudflare](https://developers.cloudflare.com/realtime/turn/) relay (free tier). The Edge Function keeps the Cloudflare secret (`CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` in Supabase → Edge Functions → Secrets) and gives the app logins that expire after a day.
+- **The PC's old local database:** `db/harmony.db` (SQLite) still exists from before online accounts. Its accounts are no longer used for signing in; the account menu's **Copy its decks and collection here** asks for that old account's password once and copies its decks and collection to your online account. `db/` and `config.json` are in `.gitignore` and never reach GitHub.
 
 `config.json` (created on first run; add `"auto_update": false` to stop automatic updates):
 
@@ -92,7 +95,7 @@ Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_sig
 
 ## Online edition (GitHub Pages)
 
-A public, read-only edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder (decks saved in the browser) and solo, hot-seat and room-code online play. Accounts, collections and the AI assistant need the app on your PC.
+A public edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder, accounts and collections, solo, hot-seat and room-code online play, and a **Download** page for the app. Only the AI assistant needs the app on a PC.
 
 To publish an update after changing the app or data, run one command:
 
@@ -132,6 +135,8 @@ server/ai.py       Ollama tool-calling assistant + built-in fallback
 server/updater.py  automatic updates for the PC app from GitHub
 server/ai_setup.py one-click install of the optional local AI (Ollama + model)
 web/               the app (index.html, app.js, styles.css, sprites/, icons/, manifest, service worker)
+web/cloud.js       online accounts (Supabase REST, no SDK)
+cloud/             Supabase schema and the relay-login Edge Function
 data/              cards.json, decks.json, sprites.json, consensus-by-archetype.csv
 scripts/collect/   data collection scripts (PowerShell)
 ```
@@ -141,6 +146,8 @@ A fan-made tool, not affiliated with Kayou or Hasbro. Card images and text belon
 ## Mobile apps (Android and iOS)
 
 `mobile/` is a Capacitor 9 project that bundles the web app into native Android and iOS apps (app ID `io.github.nickllages.mlptcg`). They work offline and can connect to your PC's server from the banner's **Connect to your server** button. Build commands, signing, and step-by-step Google Play and App Store submission are in [mobile/STORE-GUIDE.md](mobile/STORE-GUIDE.md). Building writes an installable test APK to `mobile/dist/` (build outputs aren't stored in this repo).
+
+To try it on Windows without a phone, install Android Studio's emulator with an AVD named `MLPTCG_Phone`, then run `scripts\create-emulator-shortcut.ps1` for a Desktop shortcut that starts it; drag the APK onto the emulator window to install it.
 
 ### Updates on the PC
 

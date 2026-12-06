@@ -131,6 +131,9 @@ const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && wi
 const apiBase = () => { const s = lsGet("hdl-server", ""); return s ? s.replace(/\/?$/, "/") : ""; };
 const authHeaders = () => { const t = apiBase() ? lsGet("hdl-token", "") : ""; return t ? {"Authorization": "Bearer " + t} : {}; };
 async function api(method, path, body) {
+  // Cloud accounts: account requests go to Supabase (cloud.js); everything else (AI, tools) still goes to a server.
+  if (S.cloud && path !== "/status") { const r = await MLPCloud.handle(method, path, body); if (r !== undefined) return r; }
+  if (S.cloud && S.me && (path === "/chat" || path.startsWith("/tool/"))) body = Object.assign({}, body, {owned: S.own});
   const base = apiBase();
   const r = await fetch(base + "api" + path, {method, credentials: base ? "omit" : "same-origin", headers: Object.assign(body ? {"Content-Type": "application/json"} : {}, authHeaders()), body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
@@ -145,17 +148,23 @@ function ownershipOf(d) {
   return need ? have / need : 0;
 }
 async function refreshAccount() {
+  // S.server: an MLPTCG server answers (AI assistant, updates). S.online: accounts are available, from the cloud
+  // (cloud.js) when it's set up, otherwise from the server's own database.
+  S.cloud = !!(window.MLPCloud && MLPCloud.on());
+  let st = null;
+  if (!(STATIC_SITE && !apiBase())) { try { st = await api("GET", "/status"); } catch {} }  // the website has no server unless you connect one
+  S.server = !!st; S.ai = st ? st.ai : null; S.lan = st ? st.lan || [] : []; S.canSetupAI = !!(st && st.can_setup_ai);
+  if (st && st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
+    updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
   try {
-    if (STATIC_SITE && !apiBase()) throw new Error("no server");  // the website has no server unless you connect one
-    const st = await api("GET", "/status");
-    S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code; S.lan = st.lan || []; S.canSetupAI = !!st.can_setup_ai;
-    if (st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
-      updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
+    if (S.cloud) { S.invite = null; S.me = await MLPCloud.me(); }
+    else { if (!st) throw new Error("no server"); S.me = st.user; S.invite = st.invite_code; }
+    S.online = true;
     if (S.me) {
       const [c, dk] = await Promise.all([api("GET", "/collection"), api("GET", "/decks")]);
       S.own = c.collection || {}; S.decks = dk.decks || [];
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
-  } catch { S.online = false; S.me = null; S.ai = null; S.canSetupAI = false; }
+  } catch { S.online = false; S.me = null; S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
     $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, create a room and send the code to a friend. Accounts, collections and the AI assistant need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
@@ -234,7 +243,7 @@ function showCard(id, push) {
         ${S.me ? `<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><b style="font-size:13px">In my collection</b>${ownStepper(c.id)}</div>` : ""}
         <div class="btnrow" style="margin-top:10px">
           ${zone ? `<button class="btn primary small" data-add="${esc(c.id)}">Add to deck</button>` : ""}
-          ${zone && zone !== "mc" && S.online ? `<button class="btn small" data-replace="${esc(c.id)}">Find replacements</button>` : ""}
+          ${zone && zone !== "mc" && S.server ? `<button class="btn small" data-replace="${esc(c.id)}">Find replacements</button>` : ""}
           ${c.img ? `<a class="btn small" href="${esc(c.img)}" target="_blank" rel="noopener">Full-size image</a>` : ""}
           ${c.wiki ? `<a class="btn small" href="${esc(c.wiki)}" target="_blank" rel="noopener">Wiki</a>` : ""}
         </div></div></div>
@@ -612,7 +621,7 @@ function cardRow(k, q, zone, extra) {
   const c = C[k] || {name: k}; const o = owned(k);
   const short = zone && o != null && o < q;
   return `<div class="row"><div data-card="${esc(k)}">${art(k)}</div><div class="nm" data-card="${esc(k)}" title="${esc(txt(c))}"><b>${esc(c.name)}</b><span><span class="mono">${esc(k)}</span>${c.cost != null ? " · " + c.cost + " Harmony" : ""}${c.stage ? " · Stage " + esc(c.stage) : ""}${c.everyday ? " · Everyday" : ""}${extra || ""}${short ? ` · <span class="short-tag">own ${o}/${q}</span>` : (!zone && o) ? ` · <span class="owned-tag">own ${o}</span>` : ""}</span></div>
-    <div class="ctrl">${short && S.online && zone !== "story" ? `<button class="btn small" data-replace="${esc(k)}" data-swap="1">Swap</button>` : ""}${zone ? `<button class="btn icon small" data-dec="${esc(k)}" aria-label="Remove one ${esc(c.name)}">−</button><span class="qn">${q}</span>` : ""}<button class="btn icon small" data-inc="${esc(k)}" aria-label="Add one ${esc(c.name)}">+</button></div></div>`;
+    <div class="ctrl">${short && S.server && zone !== "story" ? `<button class="btn small" data-replace="${esc(k)}" data-swap="1">Swap</button>` : ""}${zone ? `<button class="btn icon small" data-dec="${esc(k)}" aria-label="Remove one ${esc(c.name)}">−</button><span class="qn">${q}</span>` : ""}<button class="btn icon small" data-inc="${esc(k)}" aria-label="Add one ${esc(c.name)}">+</button></div></div>`;
 }
 function renderBuilder() {
   $("#b-name").value = B.name;
@@ -712,8 +721,8 @@ const OS = {q: "", type: "", set: "", show: "all"}; let oLimit = 80;
 function renderCollection() {
   if (!S.me) {
     $("#o-body").hidden = true;
-    $("#o-gate").innerHTML = S.online ? `<div class="signin-card"><h2>Sign in to track your cards</h2><p class="muted">Your collection is stored in the MLPTCG database on the PC running the server, under your own account.</p><button class="btn primary" id="o-signin">Sign in or create an account</button></div>`
-      : `<div class="signin-card"><h2>The server isn't reachable</h2><p class="muted">Collections live in the MLPTCG database. Start the server on the host PC, then reload.</p></div>`;
+    $("#o-gate").innerHTML = S.online ? `<div class="signin-card"><h2>Sign in to track your cards</h2><p class="muted">${S.cloud ? "Your collection is saved to your MLPTCG account, so it's on every device you sign in on." : "Your collection is stored in the MLPTCG database on the PC running the server, under your own account."}</p><button class="btn primary" id="o-signin">Sign in or create an account</button></div>`
+      : `<div class="signin-card"><h2>Can't reach your account</h2><p class="muted">${S.cloud ? "Check your internet connection, then reload." : "Collections live in the MLPTCG database. Start the server on the host PC, then reload."}</p></div>`;
     const b = $("#o-signin"); if (b) b.onclick = () => showAuth();
     return;
   }
@@ -779,7 +788,7 @@ function renderChat(typing) {
 }
 function renderAssistant() {
   const st = $("#a-status");
-  if (!S.online) st.innerHTML = `<i></i><span>Server offline: the assistant needs the MLPTCG server.</span>`;
+  if (!S.server) st.innerHTML = `<i></i><span>The assistant runs in the MLPTCG app for Windows (see Download), or on a connected MLPTCG server.</span>`;
   else st.innerHTML = `<i class="${S.ai && S.ai.ready ? "on" : ""}"></i><span>${S.ai && S.ai.ready ? "Local AI ready: " + esc(S.ai.model) : "Built-in helper (the local AI isn't set up)"}</span>${S.canSetupAI ? ` <button class="btn small" id="a-setup" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up the AI"}</button>` : ""}`;
   const sb = $("#a-setup"); if (sb) sb.onclick = showAISetup;
   renderChat();
@@ -787,7 +796,7 @@ function renderAssistant() {
 let chatBusy = false;
 async function sendChat(text) {
   text = (text || "").trim(); if (!text || chatBusy) return;
-  if (!S.online) return toast("The assistant needs the MLPTCG server running");
+  if (!S.server) return toast("The assistant needs the MLPTCG app for Windows or a connected server");
   const inBuilder = !$("#v-builder").hidden;
   CHAT.push({role: "user", content: text}); $("#a-in").value = ""; chatBusy = true; $("#a-send").disabled = true;
   if (inBuilder) renderCoach(); else renderChat(true);
@@ -887,10 +896,10 @@ function renderCoach() {
   const aiOn = S.ai && S.ai.ready;
   if (collapsed) { w.innerHTML = `<button class="cw-pill" data-coach="expand"><i class="${aiOn ? "on" : ""}"></i>Assistant${COACH ? " · building" : ""}</button>`; return; }
   const recent = CHAT.slice(-4);
-  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="muted" style="font-size:11px">${S.online ? (aiOn ? "Local AI" : "Built-in helper") : "Server offline"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
+  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="muted" style="font-size:11px">${S.server ? (aiOn ? "Local AI" : "Built-in helper") : "Needs the PC app"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
     <div class="cw-body">${COACH ? coachStepHtml() : `<p style="font-size:13px;margin:0 0 6px">I can build a deck with you card by card, rework your open deck, or explain how anything in the app works.</p><div class="chips cw-chips"><button>Combine a Hearth's Warming Eve deck with a Rarity plan control deck</button><button>Rework my open deck to be more aggressive</button><button>Build a Nightmare Night Fluttershy deck with tokens</button><button>How do I save and share a deck?</button></div>`}
       <div class="cw-log" id="cw-log">${recent.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` : `<div class="msg bot">${mdLite(m.content)}</div>`).join("")}${chatBusy ? `<div class="typing">Thinking…</div>` : ""}</div></div>
-    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.online ? "Ask or describe the deck you want…" : "The assistant needs the MLPTCG server"}" ${S.online ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
+    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.server ? "Ask or describe the deck you want…" : "The assistant needs the MLPTCG app for Windows"}" ${S.server ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
   const lg = $("#cw-log"); if (lg) lg.scrollTop = lg.scrollHeight;
   $("#cw-form").onsubmit = e => { e.preventDefault(); const v = $("#cw-in").value; $("#cw-in").value = ""; sendChat(v); };
 }
@@ -935,8 +944,8 @@ function showAuth(mode) {
     <form class="form" id="au-form">
       <label>Username<input id="au-u" autocomplete="username" required></label>
       <label>Password<input id="au-p" type="password" autocomplete="${mode === "in" ? "current-password" : "new-password"}" required></label>
-      <label id="au-inv-l" ${mode === "in" ? "hidden" : ""}>Invite code<input id="au-inv" autocomplete="off" placeholder="Ask whoever runs the server"></label>
-      <p class="muted" id="au-hint" style="font-size:12px;margin:0" ${mode === "in" ? "hidden" : ""}>Passwords are stored as salted PBKDF2 hashes on the host PC. At least 8 characters. The very first account needs no invite code and becomes the admin.</p>
+      <label id="au-inv-l" ${mode === "in" || S.cloud ? "hidden" : ""}>Invite code<input id="au-inv" autocomplete="off" placeholder="Ask whoever runs the server"></label>
+      <p class="muted" id="au-hint" style="font-size:12px;margin:0" ${mode === "in" ? "hidden" : ""}>${S.cloud ? "One account for the website, the apps and the PC app: your decks, collection and settings follow you to every device. No email needed. At least 8 characters; there's no password reset, so keep it in your password manager." : "Passwords are stored as salted PBKDF2 hashes on the host PC. At least 8 characters. The very first account needs no invite code and becomes the admin."}</p>
       <div class="err" id="au-err"></div>
       <div class="btnrow"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="au-go" type="submit">${mode === "in" ? "Sign in" : "Create account"}</button></div>
     </form>`);
@@ -959,6 +968,7 @@ function showAccount() {
   openModal(`<h2 style="font-size:20px">${esc(S.me.username)}${S.me.is_admin ? ` <span class="tag acc">admin</span>` : ""}</h2>
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
     ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
+    ${S.cloud && S.server ? `<p style="font-size:14px">Had an account in this PC's own MLPTCG before? <button class="btn small" id="ac-import" type="button">Copy its decks and collection here</button></p>` : ""}
     ${S.canSetupAI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
     <form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password<input type="password" id="pw-old" autocomplete="current-password" required></label>
@@ -968,9 +978,30 @@ function showAccount() {
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
   $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
   if ($("#ac-ai")) $("#ac-ai").onclick = () => { closeLayer(); showAISetup(); };
+  if ($("#ac-import")) $("#ac-import").onclick = () => { closeLayer(); showImportLocal(); };
   $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
 }
 $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
+
+/* Copy decks and collection from an account in the PC server's own database (from before cloud accounts). */
+function showImportLocal() {
+  openModal(`<h2 style="font-size:20px">Copy from this PC</h2><p class="muted" style="font-size:14px">Sign in with the account you used in this PC's MLPTCG before cloud accounts. Its decks and collection are added to <b>${esc(S.me.username)}</b>; nothing is deleted.</p>
+    <form class="form" id="im-form"><label>Old username<input id="im-u" autocomplete="off" required></label><label>Old password<input id="im-p" type="password" autocomplete="off" required></label>
+    <div class="err" id="im-err"></div><div class="btnrow"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="im-go">Copy</button></div></form>`);
+  $("#im-form").onsubmit = async e => {
+    e.preventDefault(); $("#im-err").textContent = ""; $("#im-go").disabled = true;
+    try {
+      const r = await fetch(apiBase() + "api/local/export", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({username: $("#im-u").value, password: $("#im-p").value})});
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't read that account.");
+      let n = 0;
+      for (const d of j.decks || []) { if (!S.decks.some(x => x.id === d.id)) { await api("PUT", "/decks/" + encodeURIComponent(d.id), d); n++; } }
+      const set = {}; for (const [k, q] of Object.entries(j.collection || {})) if (q > (S.own[k] || 0)) set[k] = q;
+      if (Object.keys(set).length) await api("PUT", "/collection", {set});
+      await refreshAccount(); closeLayer(); route();
+      toast(`Copied ${n} deck${n === 1 ? "" : "s"} and ${Object.keys(set).length} collection entr${Object.keys(set).length === 1 ? "y" : "ies"}`);
+    } catch (er) { $("#im-err").textContent = er.message; $("#im-go").disabled = false; }
+  };
+}
 
 /* AI assistant setup: optional. Installs Ollama and a model on the host PC from the app (see server/ai_setup.py). */
 async function showAISetup() {
@@ -1026,10 +1057,10 @@ $("#themebtn").addEventListener("click", () => { THEME = THEMES[(THEMES.indexOf(
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(THEME));
 
 /* ================= Routing & start ================= */
-const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules"];
+const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules", "download"];
 const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
-  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}};
-window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders,
+  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}, download: () => {}};
+window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders, api,
   getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
   route: () => route()};
 function route() {
