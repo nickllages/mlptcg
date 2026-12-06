@@ -773,6 +773,10 @@ function leave() {
    retries. PeerJS's free public broker introduces the two devices; the game data then goes device to device over WebRTC,
    through PeerJS's relay servers when a direct link isn't possible. */
 const P2P_PREFIX = "mlptcg-room-";
+// The website, the PC app and the phone apps all play each other through the same rooms. Both sides run the game
+// rules, so they must be the same version: raise this when a change alters the game state or rules.
+const P2P_PROTO = 2;
+const P2P_OLD = "isn't up to date. On the website, reload the page; in the phone app, close it and open it again (it updates itself); on a PC, close and reopen MLPTCG.";
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 let PEER_LIB = null;
 function loadPeer() {
@@ -825,12 +829,18 @@ function hostMsg(my, conn, m) {
   if (NET !== my || !m || typeof m !== "object") return;
   if (m.t === "hello") {
     const s1 = my.seats[1], cur = my.p2p.conn;
+    if (m.proto !== P2P_PROTO) {
+      const why = (m.proto || 0) < P2P_PROTO ? "Your MLPTCG " + P2P_OLD : "The host's MLPTCG " + P2P_OLD;
+      conn.send({t: "bye", why}); setTimeout(() => conn.close(), 400);
+      toast(`${String(m.name || "A player").slice(0, 24)} tried to join with a different version of MLPTCG. ${(m.proto || 0) < P2P_PROTO ? "They need to update." : "Yours needs updating: reload or reopen MLPTCG."}`);
+      return;
+    }
     if (s1 ? s1.token !== m.token : false) { conn.send({t: "bye", why: "That room already has two players."}); setTimeout(() => conn.close(), 400); return; }
     if (!s1) { const err = deckCheck(m.deck); if (err) { conn.send({t: "bye", why: "Your deck can't be used: " + err}); setTimeout(() => conn.close(), 400); return; } }
     if (cur && cur !== conn) try { cur.close(); } catch {}
     my.p2p.conn = conn;
     my.seats[1] = s1 || {name: String(m.name || "Guest").slice(0, 24), deck: m.deck, token: String(m.token || "")};
-    conn.send({t: "state", seats: pubSeats(my), version: my.version, state: G});
+    conn.send({t: "state", proto: P2P_PROTO, seats: pubSeats(my), version: my.version, state: G});
     if (s1) toast(`${s1.name} reconnected.`);
     render(); return;
   }
@@ -842,14 +852,14 @@ function hostMsg(my, conn, m) {
 }
 function p2pBroadcast() {
   const my = NET; if (!my || !my.p2p || my.seat !== 0) return;
-  const c = my.p2p.conn; if (c && c.open) c.send({t: "state", seats: pubSeats(my), version: my.version, state: G});
+  const c = my.p2p.conn; if (c && c.open) c.send({t: "state", proto: P2P_PROTO, seats: pubSeats(my), version: my.version, state: G});
 }
 async function p2pJoin(code, name, deck) {
   const Peer = await loadPeer();
   const peer = await newPeer(Peer);
   const tk = "hdl-p2p-" + code, token = lsGet(tk, null) || rid() + rid(); lsSet(tk, token);
   stopLobbyPoll();
-  const my = NET = {code, seat: 1, version: -1, alive: true, p2p: {peer, conn: null, pend: {}, hello: {name, deck, token}}, seats: null};
+  const my = NET = {code, seat: 1, version: -1, alive: true, p2p: {peer, conn: null, pend: {}, hello: {name, deck, token, proto: P2P_PROTO}}, seats: null};
   try { await p2pConnect(my); } catch (e) { peer.destroy(); if (NET === my) NET = null; throw e; }
   LOBBY.view = "wait"; render();
 }
@@ -869,6 +879,7 @@ function p2pConnect(my) {
 function guestMsg(my, conn, m) {
   if (NET !== my || !m || typeof m !== "object" || conn !== my.p2p.conn) return;
   if (m.t === "state") {
+    if (m.proto !== P2P_PROTO) { toast("The host's MLPTCG " + P2P_OLD + " Ask them to update, then join again."); leave(); return; }
     if (m.seats) my.seats = m.seats;
     if (okState(m.state) && m.version >= my.version) { my.version = m.version; G = m.state; }
     else if (!m.state) { my.version = m.version; G = null; }
