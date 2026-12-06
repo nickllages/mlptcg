@@ -24,8 +24,8 @@ if (-not (Test-Up)) {
   $py = Join-Path $root "runtime\pythonw.exe"   # the private Python that MLPTCG-Setup.exe installs
   if (-not (Test-Path $py)) { $py = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\pythonw.exe" }
   if (-not (Test-Path $py)) { $py = "pythonw.exe" }
-  # Install an update downloaded last time (see server\updater.py), before the server starts.
-  Start-Process $py -ArgumentList "`"$root\server\updater.py`" --apply" -WorkingDirectory $root -WindowStyle Hidden -Wait
+  # Check for a newer version and install it before the server starts (see server\updater.py; at most ~30 s offline).
+  Start-Process $py -ArgumentList "`"$root\server\updater.py`" --launch" -WorkingDirectory $root -WindowStyle Hidden -Wait
   $started = Start-Process $py -ArgumentList "`"$root\server\app.py`"" -WorkingDirectory $root -WindowStyle Hidden -PassThru
   for ($i = 0; $i -lt 40 -and -not (Test-Up); $i++) { Start-Sleep -Milliseconds 500 }
   if (-not (Test-Up)) {

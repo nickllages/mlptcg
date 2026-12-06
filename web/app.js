@@ -1146,7 +1146,16 @@ async function otaStart() {
     if ((pend.tries || 0) >= 2) { lsSet("hdl-ota-pending", null); lsSet("hdl-ota-bad", pend.version); P.Filesystem.rmdir({...otaDir(pend.version), recursive: true}).catch(() => {}); }
     else { pend.tries = (pend.tries || 0) + 1; lsSet("hdl-ota-pending", pend); try { await P.WebView.setServerBasePath({path: pend.path}); return; } catch {} }
   }
-  setTimeout(() => otaCheck(local).catch(() => {}), 4000);
+  setTimeout(() => otaCheck(local).catch(() => {}), 500);
+}
+// An update found right after the app opens installs straight away, unless the player has already started using it
+// (then it waits for "Restart now" or the next start, so a game or deck in progress is never thrown away).
+const OTA_T0 = Date.now(), OTA_NOW_MS = 20000;
+let otaTouched = false;
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { otaTouched = true; }, {capture: true, once: true});
+async function otaSwitch(p) {
+  const P = capPlugins(); p.tries = (p.tries || 0) + 1; lsSet("hdl-ota-pending", p);
+  await P.WebView.setServerBasePath({path: p.path});
 }
 async function otaCheck(local) {
   const P = capPlugins();
@@ -1174,10 +1183,12 @@ async function otaCheck(local) {
   lsSet("hdl-ota-pending", next); offerRestart(next);
 }
 function offerRestart(p) {
-  updateBar("An update is ready. It installs the next time you open MLPTCG.", "Restart now", async () => {
-    const P = capPlugins(); p.tries = (p.tries || 0) + 1; lsSet("hdl-ota-pending", p);
-    try { await P.WebView.setServerBasePath({path: p.path}); } catch { toast("Couldn't restart; the update installs next time."); }
-  });
+  if (!otaTouched && Date.now() - OTA_T0 < OTA_NOW_MS) { otaSwitch(p).catch(() => offerRestart2(p)); return; }
+  offerRestart2(p);
+}
+function offerRestart2(p) {
+  updateBar("An update is ready. It installs the next time you open MLPTCG.", "Restart now", () =>
+    otaSwitch(p).catch(() => toast("Couldn't restart; the update installs next time.")));
 }
 
 route();

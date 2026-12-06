@@ -14,8 +14,8 @@ if errorlevel 1 (
   )
 )
 
-rem Install an update downloaded last time (see server\updater.py).
-"%PY%" server\updater.py --apply
+rem Check for a newer version and install it before starting (see server\updater.py; at most ~30 s offline).
+"%PY%" server\updater.py --launch
 
 start "" /B cmd /c "timeout /t 3 >nul & start http://localhost:8765"
 "%PY%" server\app.py

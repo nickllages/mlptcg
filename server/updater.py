@@ -1,7 +1,8 @@
 """Automatic updates for the PC app, straight from GitHub (github.com/nickllages/mlptcg).
 
-While MLPTCG runs, the server checks GitHub every few hours. When there's a newer version it downloads it in the
-background, and the next time you open MLPTCG the launcher installs it before the server starts. Your accounts,
+Every time you open MLPTCG, the launcher checks GitHub and installs a newer version before the server starts (it
+gives up after 30 seconds if you're offline). While MLPTCG runs, the server also checks every few hours and
+downloads what it finds, which then installs the next time you open it. Your accounts,
 decks and settings (db/, config.json) are never touched.
 
   * Installed from the ZIP: downloads the new ZIP into .updates/ and copies the changed files over.
@@ -11,7 +12,8 @@ Turn it off with "auto_update": false in config.json. By hand:
 
     python server/updater.py           # check and install now (stop the server first)
     python server/updater.py --check   # only check and download
-    python server/updater.py --apply   # install a downloaded update (the launchers run this)
+    python server/updater.py --apply   # install a downloaded update
+    python server/updater.py --launch  # check, download and install, waiting at most 30 s (the launchers run this)
 """
 import hashlib
 import io
@@ -35,6 +37,7 @@ KEEP = ("db/", "config.json", "server.log", ".updates/", ".git/", "site/", "web/
         "mobile/node_modules/", "mobile/www/", "mobile/dist/", "mobile/android/app/build/", "mobile/android/build/",
         "mobile/android/.gradle/", "mobile/android/app/src/main/assets/")
 CHECK_EVERY = 6 * 3600
+LAUNCH_WAIT = 30  # seconds the launcher waits for the update check when MLPTCG opens
 UA = {"User-Agent": "MLPTCG-updater"}
 
 STATUS = {"ready": None, "error": None, "checked": None, "mode": None}  # shown in the app (see /api/status)
@@ -220,6 +223,27 @@ if __name__ == "__main__":
         if "--apply" in sys.argv:
             msg = apply() if auto_update_on() else None
             print(msg or "No update to install.")
+        elif "--launch" in sys.argv:
+            # Run by the launchers before the server starts: look for a newer version and install it now, so opening
+            # MLPTCG always gives you the latest one. Offline or slow: give up after LAUNCH_WAIT seconds and start
+            # anyway (an update downloaded meanwhile installs next time).
+            if not auto_update_on():
+                sys.exit(0)
+            msg = apply()  # one downloaded last time
+            if msg:
+                print(msg)
+            done = []
+
+            def look():
+                try:
+                    done.append(check())
+                except Exception as e:
+                    print("Update check failed:", e)
+            t = threading.Thread(target=look, daemon=True)
+            t.start()
+            t.join(LAUNCH_WAIT)
+            if done and done[0]:
+                print(apply() or STATUS["error"] or "Not installed.")
         else:
             ready = check()
             print(STATUS["error"] or (f"Update {ready} downloaded." if ready else "MLPTCG is up to date."))

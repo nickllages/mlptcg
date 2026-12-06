@@ -28,7 +28,7 @@ Running it on your PC adds the AI assistant and works offline.
 5. **Open MLPTCG.** The shortcut starts the server in the background and opens the app in its own window. If Windows asks whether to let Python through the firewall, allow it on **private networks** so phones on your Wi-Fi can connect.
 6. **Sign in.** Click **Sign in** (top right) and use your MLPTCG account, or create one: just a username and password. If you used MLPTCG on this PC before online accounts existed, your account menu offers **Copy its decks and collection here**, which moves your old local decks and collection into your online account.
 
-**Updates install themselves.** While MLPTCG runs it checks GitHub every few hours and downloads any new version in the background; the next time you open MLPTCG it installs it before starting. Your `db/` and `config.json` are never touched. See [Updates on the PC](#updates-on-the-pc).
+**Updates install themselves.** Every time you open MLPTCG it checks GitHub and installs any new version before starting; while it runs it also checks every few hours. Your `db/` and `config.json` are never touched. See [Updates on the PC](#updates-on-the-pc).
 
 Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shortcut; it prints the address and invite code and stops when you close it.
 
@@ -157,10 +157,10 @@ To try it on Windows without a phone, install Android Studio's emulator with an 
 
 `server/updater.py` keeps PC installs up to date from this repo's `main` branch, so nobody has to download the ZIP again:
 
-1. About 15 seconds after the server starts, and then every 6 hours, it asks GitHub for the newest commit.
-2. If it's newer, it downloads it: a ZIP install saves the new ZIP in `.updates/`; a `git clone` install runs `git fetch`.
-3. The app shows **A new version of MLPTCG has been downloaded** to the PC's own browser and to the admin.
-4. The next time MLPTCG opens, the launcher (`launch.ps1` or `Start MLPTCG.cmd`) installs it before starting the server. A ZIP install copies only the changed files and deletes files the new version dropped. A git install fast-forwards with `git merge --ff-only`, and only when the folder has no local changes.
+1. Every time MLPTCG opens, the launcher (`launch.ps1` or `Start MLPTCG.cmd`) runs `updater.py --launch` before starting the server: it asks GitHub for the newest commit and, if it's newer, downloads and installs it right away. Offline or slow, it gives up after 30 seconds and starts the version you have.
+2. While the server runs it checks again about 15 seconds after starting and then every 6 hours, and downloads what it finds: a ZIP install saves the new ZIP in `.updates/`; a `git clone` install runs `git fetch`.
+3. The app shows **A new version of MLPTCG has been downloaded** to the PC's own browser and to the admin; it installs the next time MLPTCG opens.
+4. Installing: a ZIP install copies only the changed files and deletes files the new version dropped. A git install fast-forwards with `git merge --ff-only`, and only when the folder has no local changes.
 
 It never writes `db/`, `config.json`, `server.log`, `site/` or build folders. To publish a PC update, push to `main`. To turn updates off on a PC, add `"auto_update": false` to its `config.json`. By hand: `python server/updater.py` checks and installs right away (close MLPTCG first); `--check` only downloads.
 
@@ -172,7 +172,7 @@ The apps update themselves from the website, so people don't need to download a 
 
 1. When the app opens, it checks `https://nickllages.github.io/mlptcg-site/update.json` (a list of the site's files with their SHA-256 hashes).
 2. If the website is newer, it downloads only the files that changed, checks each hash, and saves the new version on the phone.
-3. A bar says **An update is ready**; it switches the next time the app opens, or right away with **Restart now**.
+3. If that finishes within 20 seconds of opening and you haven't touched the app yet, it switches to the new version straight away ("Updated to the latest version"). Otherwise a bar says **An update is ready**; it switches the next time the app opens, or right away with **Restart now**, so a game or deck you're working on is never interrupted.
 4. If the new version fails to start twice, the app goes back to the version it shipped with.
 
 `python scripts/publish_update.py` is all it takes to send one. Changes to the website files (HTML, JS, CSS, card data, images) travel this way. Changes to the native side don't: adding or updating a Capacitor plugin, the app icon, permissions or `capacitor.config.json`. For those, raise `versionCode` in `mobile/android/app/build.gradle`, publish the update, and release a new build through the store. `update.json` records that `versionCode` as `minNative`, so older apps aren't sent web files they can't run; they show "A new version is in the app store" instead. Installing a store update always resets the app to the files in that build.
