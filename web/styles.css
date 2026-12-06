@@ -351,3 +351,9 @@ tbody tr:hover{background:var(--sunk)}
 /* app update bar (Android/iOS over-the-air updates) */
 .ota-bar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:10px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px);font-size:14px}
 .ota-bar span{flex:1}
+
+/* AI setup progress */
+.ai-bar{height:8px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.ai-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:inherit;transition:width .4s}
+.ai-bar.indet i{width:40%!important;animation:aibar 1.2s ease-in-out infinite}
+@keyframes aibar{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}

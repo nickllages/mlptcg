@@ -89,7 +89,7 @@ APP_GUIDE = {
 SYSTEM = """You are the deckbuilding assistant inside MLPTCG, a fan app for the Kayou My Little Pony Trading Card Game.
 Game basics: a deck is 1 Main Character, a 50-card Main Deck (Characters, Events, Items; max 4 copies per card number),
 a 15-card Scene Deck (Scenes make Harmony; Everyday Scenes are unlimited, others max 4) and a 4-card Story (one title, stages I-IV).
-Players tap Scenes for Harmony to play cards. Characters fight in 3 columns in the Exchange phase by comparing Inspiration.
+Players tap Scenes for Harmony to play cards. Characters fight in 3 columns in the Contact phase by comparing Inspiration.
 You win by advancing your Main Character to Story stage IV. Effects referring to 「Name」 count every printing with that name.
 Many cards share a name (e.g. dozens of "Applejack" cards), so always identify cards by card number, e.g. "Applejack (BP02-CR04)".
 
@@ -117,7 +117,7 @@ def status(cfg):
         return {"ready": False, "model": cfg.get("model"), "message": "Ollama isn't running. The built-in helper will answer instead."}
     want = cfg.get("model", "")
     if not any(m == want or m.split(":")[0] == want or m == want + ":latest" for m in models):
-        return {"ready": False, "model": want, "message": f"Ollama is running but the model {want} isn't downloaded. Run: ollama pull {want}"}
+        return {"ready": False, "model": want, "message": f"Ollama is running but the model {want} isn't downloaded. Set it up from the Assistant page or your account menu."}
     return {"ready": True, "model": want, "message": "Local AI ready"}
 
 

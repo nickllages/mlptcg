@@ -1,5 +1,5 @@
 /* MLPTCG simulator.
-   Rules engine (setup, mulligan, Plans, turn steps, Harmony, Exchange, Inspo Boost, Advance Story / Disrupt Plan,
+   Rules engine (setup, mulligan, Plans, turn steps, Harmony, Contact Phase, Inspo Boost, Advance Story / Disrupt Plan,
    hand limit, deck-out, win), an effect parser that automates common card text with target picking, and a
    "resolve by hand" prompt for anything it can't parse. Solo (goldfish or both sides) and online rooms. */
 (function () {
@@ -12,7 +12,7 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const other = s => 1 - s;
 const rid = () => Math.random().toString(36).slice(2, 10);
 const STAGES = ["I", "II", "III", "IV"];
-const PHASES = [["start", "Start"], ["main", "Main"], ["exchange", "Exchange"], ["end", "End"]];
+const PHASES = [["start", "Start"], ["main", "Main"], ["exchange", "Contact"], ["end", "End"]];
 
 /* ================= Table customization ================= */
 const MATS = {
@@ -34,7 +34,7 @@ const SLEEVES = {
   rainbow: ["Rainbow", "linear-gradient(180deg,#e5484d,#f5a524,#f5d90a,#30a46c,#3e63dd,#8e4ec6)"]
 };
 let SET = Object.assign({board: "slate", mat: "library", oppMat: "canterlot", sleeve: "berry", size: 1, anim: true,
-  autoPay: true, autoBoost: true, follow: true, name: ""}, lsGet("hdl-sim-set", {}));
+  autoPay: true, autoBoost: true, follow: true, sandbox: false, name: ""}, lsGet("hdl-sim-set", {}));
 const saveSet = () => lsSet("hdl-sim-set", SET);
 const CUSTOM = {};
 const idb = {
@@ -126,6 +126,9 @@ function parseSentence(s) {
   if ((m = s.match(/^Reveal the top (\d+) cards? of (?:the|your) Deck, choose (\d+) (.+?) from them, add (?:it|them) to Hand, (?:and )?move the rest to (?:the )?(Retirement Area|bottom of (?:the|your) Deck)$/i)))
     return [{t: "reveal", n: +m[1], k: +m[2], what: parseDesc(m[3]), rest: /Retire/i.test(m[4]) ? "rest" : "bottom"}];
   if ((m = s.match(/^Your (.+?) gets ([+-]\d+) Inspiration until the end of this Contact$/i))) return [{t: "boost", what: parseDesc(m[1]), n: +m[2]}];
+  if ((m = s.match(/^Choose (\d+) Plans? in (your|Rival's) Story Area, Look at (?:it|them)$/i))) return [{t: "lookplan", side: m[2].toLowerCase() === "your" ? "self" : "rival", n: +m[1]}];
+  if ((m = s.match(/^Look at each Plan in (your|Rival's) Story Area(?:, then return them in (?:original|any) order)?$/i))) return [{t: "lookplan", side: m[1].toLowerCase() === "your" ? "self" : "rival", n: 4}];
+  if ((m = s.match(/^Choose (\d+) Plans? in Rival's Story Area, Remove (?:it|them)$/i))) return [{t: "removeplan", n: +m[1]}];
   if ((m = s.match(/^Choose (\d+) (other )?(.*?)\s*in (your|Rival's) (Adventure Area|Retirement Area|Scene Area|Hand)(\s+to Retire)?(?:,\s*(.+))?$/i))) {
     const acts = [];
     if (m[6]) acts.push({a: "retire"});
@@ -244,6 +247,13 @@ function viewSeat() {
   return VIEW;
 }
 const canAct = seat => !NET || NET.seat === seat;
+// Free-form tools (draw, search, move any card anywhere) skip the rules, so they're only offered in practice games,
+// with Sandbox tools turned on, or while a "Resolve by hand" prompt asks you to carry out an effect yourself.
+const freeOk = () => !!G && (G.goldfish || SET.sandbox || (G.pick && G.pick.kind === "manual" && canAct(G.pick.owner)));
+const FREE_MSG = "Moving cards by hand is for practice games, or when a card says Resolve by hand. Sandbox tools in the settings allow it any time.";
+// Hot-seat: both players share one screen, so a cover hides everything whenever the board turns to the other player.
+let SEEN = null;
+const covered = () => !!G && !NET && !G.goldfish && !G.tut && G.winner == null && SEEN !== viewSeat();
 const nameOf = seat => (G && G.p[seat] ? G.p[seat].name : "Player " + (seat + 1));
 function log(g, seat, msg) { g.log.push({s: seat, m: msg, t: Date.now()}); if (g.log.length > 250) g.log.splice(0, g.log.length - 250); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -462,6 +472,15 @@ function execOp(g, e, op) {
     case "discount": P.disc = P.disc || []; P.disc.push({what: op.what, n: op.n}); log(g, e.seat, `Your next matching card costs ${op.n} less this turn.`); return "done";
     case "makeplan": { let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; } if (i < 0 || !P.main.length) { log(g, e.seat, "No empty Stage for a new Plan."); return "done"; } P.plans[i] = P.main.pop(); log(g, e.seat, `The top card of the deck became a Plan on Stage ${STAGES[i]}.`); return "done"; }
     case "choose": g.pick = {kind: "choose", owner: e.seat, options: op.options.map(o => ({label: o.label, text: o.text})), label: "Choose one effect"}; return "wait";
+    case "lookplan": case "removeplan": {
+      const side = op.t === "removeplan" || op.side === "rival" ? other(e.seat) : e.seat;
+      const idx = g.p[side].plans.map((c, i) => c ? i : -1).filter(i => i >= 0);
+      if (!idx.length) { log(g, e.seat, side === e.seat ? "You have no Plans." : "The rival has no Plans."); return "done"; }
+      const n = Math.min(op.n, idx.length), all = op.t === "lookplan" && n >= idx.length;
+      if (op.t === "lookplan") log(g, e.seat, `${g.p[e.seat].name} looks at ${all ? "every" : n} Plan${!all && n > 1 ? "s" : ""} in ${side === e.seat ? "their own" : `${g.p[side].name}'s`} Story Area.`);
+      g.pick = {kind: op.t, owner: e.seat, side, n, idx, chosen: all ? idx.slice() : [], label: op.t === "lookplan" ? "Look at Plans" : "Choose a Plan to Remove"};
+      return "wait";
+    }
     case "reveal": {
       const cards = []; for (let i = 0; i < op.n && P.main.length; i++) cards.push(P.main.pop());
       log(g, e.seat, `Revealed ${cards.map(c => CN(c.id).name).join(", ") || "nothing"}.`);
@@ -613,7 +632,7 @@ function endTurn(g) {
 /* Exchange: columns are checked from the first player's left. The second player's matching column is mirrored. */
 const colFor = (g, seat, i) => seat === g.first ? i : 2 - i;
 function startExchange(g) {
-  if (g.turn <= 2) { log(g, g.active, `No Exchange on each player's first turn.`); endTurn(g); return; }
+  if (g.turn <= 2) { log(g, g.active, `No Contact Phase on each player's first turn.`); endTurn(g); return; }
   g.phase = "exchange"; g.ex = {i: 0, cur: null}; seekColumn(g);
 }
 function seekColumn(g) {
@@ -626,7 +645,7 @@ function seekColumn(g) {
   }
   g.ex = {i: 3, cur: null, done: true};
   g.phase = "endready";
-  log(g, g.active, `Exchange finished.`);
+  log(g, g.active, `Contact Phase finished.`);
 }
 function resolveContact(g) {
   const a = g.active, o = other(a), i = g.ex.cur.i, ca = colFor(g, a, i), co = colFor(g, o, i);
@@ -651,8 +670,8 @@ function advanceStory(g, seat) {
   if (P.stage >= 4) { runQueue(g); setWinner(g, seat, "reached Story Stage IV"); }
   return null;
 }
-function disruptPlan(g, seat) {
-  const o = other(seat), i = lowestPlan(g, o); if (i < 0) return "Your rival has no Plans left.";
+function disruptPlan(g, seat, at) {
+  const o = other(seat), i = at != null ? at : lowestPlan(g, o); if (i < 0 || !g.p[o].plans[i]) return "Your rival has no Plans left.";
   const P = g.p[o], card = P.plans[i]; P.plans[i] = null;
   const pre = /\[Pre-plan\]/i.test(txt(CN(card.id)));
   if (pre) {
@@ -921,7 +940,7 @@ function slotHtml(seat, col) {
           return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : ""; })();
   }
   const tt = TT.has(rk);
-  return `<div class="slot ${sl ? "filled" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Exchange order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
+  return `<div class="slot ${sl ? "filled" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
 }
 function sideHtml(seat, isOpp) {
   const g = G, P = g.p[seat];
@@ -977,7 +996,8 @@ function openMenu() {
   const g = G, me = viewSeat(), live = g && canAct(me) && g.winner == null && g.phase !== "mulligan";
   const b = (k, label, cls, dis) => `<button class="btn ${cls || ""}" data-menu="${k}" ${dis ? "disabled" : ""}>${label}</button>`;
   openModal(`<h2 style="font-size:20px;margin-bottom:10px">Menu</h2>
-    ${live ? `<div class="menugrp"><b>Deck and cards</b><div class="menubtns">${b("draw", "Draw 1")}${b("search", "Search deck")}${b("look", "Look at top cards")}${b("shuffle", "Shuffle deck")}${b("mill", "Mill 1")}${b("scene", "Add a Scene")}${b("untapall", "Untap my Scenes")}${b("coin", "Flip a coin")}</div></div>` : ""}
+    ${live ? `<div class="menugrp"><b>Deck and cards</b>${freeOk() ? `<div class="menubtns">${b("draw", "Draw 1")}${b("search", "Search deck")}${b("look", "Look at top cards")}${b("shuffle", "Shuffle deck")}${b("mill", "Mill 1")}${b("scene", "Add a Scene")}${b("untapall", "Untap my Scenes")}${b("coin", "Flip a coin")}</div>`
+      : `<div class="menubtns">${b("coin", "Flip a coin")}</div><p class="muted" style="font-size:12px;margin:6px 0 0">Drawing, searching and moving cards by hand open up when a card says <b>Resolve by hand</b>, and in practice games. To allow them any time, turn on <b>Sandbox tools</b> in Table, sleeves and settings.</p>`}</div>` : ""}
     <div class="menugrp"><b>Table</b><div class="menubtns">${!NET && g && !g.goldfish ? b("flip", "Switch side") : ""}${b("settings", "Table, sleeves and settings")}${g && (g.tut || NET) ? "" : b("tutorial", "How to use the simulator")}</div></div>
     ${live && !g.tut ? `<div class="menugrp"><div class="menubtns">${b("concede", "Concede", "danger")}</div></div>` : ""}
     <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Close</button></div>`);
@@ -1007,6 +1027,14 @@ function promptHtml(me) {
     if (!canAct(pk.owner)) return `<h4>Effect</h4><p style="margin:0">Waiting for ${esc(nameOf(pk.owner))}: ${esc(pk.label || "")}</p>`;
     if (pk.kind === "choose") return `<h4>Choose one · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><div style="display:flex;flex-direction:column;gap:6px">${pk.options.map((o, i) => `<button class="sbtn" style="text-align:left;white-space:normal" data-choose="${i}"><b>${esc(o.label)}</b><br><span style="font-weight:400;font-size:12px">${esc(o.text)}</span></button>`).join("")}</div>`;
     if (pk.kind === "manual") return `<h4>Resolve by hand · ${esc(CN(pk.card.id).name)}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.text)}</p><p style="margin:0 0 8px;font-size:12px;opacity:.75">Use drag and drop and the Selected card / Tools buttons to do this, then press Done.</p><button class="sbtn go" data-do="manualdone">Done</button>`;
+    if (pk.kind === "lookplan") {
+      const P = g.p[pk.side], left = pk.idx.filter(i => !pk.chosen.includes(i));
+      const seen = pk.chosen.map(i => P.plans[i] ? `<div class="pp" data-hover="${esc(P.plans[i].id)}"><span>Stage ${STAGES[i]}</span><b>${esc(CN(P.plans[i].id).name)}</b></div>` : "").join("");
+      return `<h4>Look at ${pk.side === pk.owner ? "your" : "the rival's"} Plans</h4>${seen ? `<div class="planpeek">${seen}</div>` : ""}${pk.chosen.length < pk.n
+        ? `<p style="margin:0 0 8px;font-size:13px">Choose ${pk.n - pk.chosen.length} Plan${pk.n - pk.chosen.length > 1 ? "s" : ""} to look at:</p><div class="acts">${left.map(i => `<button class="sbtn sm" data-planpick="${i}">Stage ${STAGES[i]}</button>`).join("")}</div>`
+        : `<p style="margin:0 0 8px;font-size:12px;opacity:.8">Only you can see these. They stay where they are.</p><button class="sbtn go" data-do="pickdone">Done</button>`}`;
+    }
+    if (pk.kind === "removeplan") return `<h4>Remove a Plan</h4><p style="margin:0 0 8px;font-size:13px">Choose ${pk.n - pk.chosen.length} of ${esc(nameOf(pk.side))}'s Plans to Remove:</p><div class="acts">${pk.idx.filter(i => !pk.chosen.includes(i)).map(i => `<button class="sbtn sm" data-planpick="${i}">Stage ${STAGES[i]}</button>`).join("")}</div>`;
     if (pk.kind === "reveal") return `<h4>Choose up to ${pk.op.k}</h4><div class="acts" style="margin-bottom:8px">${pk.cards.map(c => `<button class="sbtn sm ${pk.chosen.includes(c.u) ? "go" : ""}" data-revpick="${esc(c.u)}" ${matches(g, pk.owner, c, pk.op.what) ? "" : "disabled"} data-hover="${esc(c.id)}">${esc(CN(c.id).name)}</button>`).join("")}</div><button class="sbtn go" data-do="pickdone">Confirm</button>`;
     const listed = pk.op.zone === "rest" || pk.op.zone === "hand";
     const ch = new Set(pk.chosen.map(refKey));
@@ -1015,12 +1043,12 @@ function promptHtml(me) {
   }
   if (g.phase === "discard") return canAct(act) ? `<h4>Hand limit</h4><p style="margin:0">Click cards in your hand to discard down to 10 (${g.p[act].hand.length} now).</p>` : `<h4>End of turn</h4><p style="margin:0">${esc(nameOf(act))} is discarding to 10.</p>`;
   if (!canAct(act)) return `<h4>${esc(nameOf(act))}'s turn</h4><p style="margin:0">${g.ex && g.ex.cur && g.ex.cur.kind === "contact" ? "Contact in progress. You may flip your face-up Scenes for Inspo Boost." : "Waiting for your rival…"}</p>`;
-  if (g.phase === "main") return `<h4>Main Phase</h4><p style="margin:0 0 8px;font-size:13px">Tap a card in your hand to play it. You have <b>${harmony(g, act)}</b> Harmony.</p><button class="sbtn go bigbtn" data-do="toexchange">${g.turn <= 2 ? "End turn" : "Go to Exchange"}</button>${g.turn <= 2 ? `<p style="margin:6px 0 0;font-size:11px;opacity:.75">No Exchange on each player's first turn.</p>` : ""}`;
+  if (g.phase === "main") return `<h4>Main Phase</h4><p style="margin:0 0 8px;font-size:13px">Tap a card in your hand to play it. You have <b>${harmony(g, act)}</b> Harmony.</p><button class="sbtn go bigbtn" data-do="toexchange">${g.turn <= 2 ? "End turn" : "Go to Contact"}</button>${g.turn <= 2 ? `<p style="margin:6px 0 0;font-size:11px;opacity:.75">No Contact Phase on each player's first turn.</p>` : ""}`;
   if (g.phase === "exchange" && g.ex && g.ex.cur) {
     const a = act, o = other(a), i = g.ex.cur.i, A = g.p[a].adv[colFor(g, a, i)], O = g.p[o].adv[colFor(g, o, i)];
-    if (g.ex.cur.kind === "contact" && !g.ex.after) return `<h4>Exchange · column ${i + 1}</h4><div class="vs"><div class="p">${esc(CN(A.c.id).name)}<b>${inspOf(g, a, A)}</b></div><span>vs</span><div class="p">${esc(CN(O.c.id).name)}<b>${inspOf(g, o, O)}</b></div></div><p style="margin:0 0 8px;font-size:12px">Inspo Boost: click your face-up Scenes to flip them${SET.autoBoost ? " (matching boosts apply automatically)" : ""}. Turn player first, then the rival.</p><button class="sbtn go bigbtn" data-do="contact">Resolve Contact</button>`;
+    if (g.ex.cur.kind === "contact" && !g.ex.after) return `<h4>Contact · column ${i + 1}</h4><div class="vs"><div class="p">${esc(CN(A.c.id).name)}<b>${inspOf(g, a, A)}</b></div><span>vs</span><div class="p">${esc(CN(O.c.id).name)}<b>${inspOf(g, o, O)}</b></div></div><p style="margin:0 0 8px;font-size:12px">Inspo Boost: click your face-up Scenes to flip them${SET.autoBoost ? " (matching boosts apply automatically)" : ""}. Turn player first, then the rival.</p><button class="sbtn go bigbtn" data-do="contact">Resolve Contact</button>`;
     if (g.ex.cur.kind === "solo") { const adv = canAdvance(g, a), dis = lowestPlan(g, o) >= 0;
-      return `<h4>Exchange · column ${i + 1}</h4><p style="margin:0 0 8px;font-size:13px">${esc(CN(A.c.id).name)} is unopposed. Choose one:</p><div class="acts"><button class="sbtn go" data-do="advance" ${adv ? "" : "disabled"}>Advance Story</button><button class="sbtn" data-do="disrupt" ${dis ? "" : "disabled"}>Disrupt Plan</button>${!adv && !dis ? `<button class="sbtn" data-do="skipcol">Skip (neither possible)</button>` : ""}</div>${!adv && dis ? `<p style="font-size:12px;margin:6px 0 0;opacity:.8">Advancing is blocked by the rival's Stage ${STAGES[g.p[a].stage]} Plan.</p>` : ""}`; }
+      return `<h4>Contact · column ${i + 1}</h4><p style="margin:0 0 8px;font-size:13px">${esc(CN(A.c.id).name)} is unopposed. Choose one:</p><div class="acts"><button class="sbtn go" data-do="advance" ${adv ? "" : "disabled"}>Advance Story</button><button class="sbtn" data-do="disrupt" ${dis ? "" : "disabled"}>Disrupt Plan</button>${!adv && !dis ? `<button class="sbtn" data-do="skipcol">Skip (neither possible)</button>` : ""}</div>${!adv && dis ? `<p style="font-size:12px;margin:6px 0 0;opacity:.8">Advancing is blocked by the rival's Stage ${STAGES[g.p[a].stage]} Plan.</p>` : ""}`; }
     return `<p style="margin:0">Resolving effects…</p>`;
   }
   if (g.phase === "endready") return `<h4>End Phase</h4><button class="sbtn go bigbtn" data-do="endturn">End turn</button>`;
@@ -1044,12 +1072,13 @@ function selActions() {
     const p = parse(L.card.id), gr = L.slot.item && parse(L.slot.item.id).grant;
     if (p.tap.length || (gr && gr.tap.length)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped, "go bigbtn"));
     if (p.act.length) main.push(b("actab", "Use [Remove Treat] ability", !L.slot.tok.Treat, "go bigbtn"));
-    if (!main.length) hint = "Tap an empty slot on your side to move this Character.";
+    if (!main.length && freeOk()) hint = "Tap an empty slot on your side to move this Character.";
     more.push(b("plus", "+1 Insp"), b("minus", "−1 Insp"), b("treat", L.slot.tok.Treat ? "Remove Treat" : "Add Treat"), b("tap", L.slot.tapped ? "Untap" : "Tap"),
       b("left", "Move ◀"), b("right", "Move ▶"), b("hand", "Return to hand"), b("retire", "Retire"));
   } else if (L.z === "item") more.push(b("rest", "Send to Rest"), b("hand", "Return to hand"));
   else if (L.z === "scenes") { const p = parse(L.card.id); if (p.explore.length) main.push(b("explore", "Use [Explore]", L.card.f, "go bigbtn")); more.push(b("tap", L.card.t ? "Untap" : "Tap"), b("flip", L.card.f ? "Turn face-up" : "Turn face-down"), b("rest", "Send to Rest")); }
   else if (L.z === "rest") more.push(b("hand", "To hand"), b("bottom", "Bottom of deck"), c.type === "character" ? b("toadv", "Put in play") : "");
+  if (!freeOk()) more.length = 0;
   if (!main.length && !more.length) return "";
   const moreHtml = more.length ? (main.length || hint ? `<details class="more" ${SET.moreOpen ? "open" : ""}><summary>More actions</summary><div class="acts">${more.join("")}</div></details>` : `<div class="acts">${more.join("")}</div>`) : "";
   return `${main.length ? `<div class="mainacts">${main.join("")}</div>` : ""}${hint ? `<p class="hint">${hint}</p>` : ""}${moreHtml}`;
@@ -1061,8 +1090,8 @@ function tapTargets() {
   const c = CN(L.card.id), P = g.p[L.s], myMain = g.active === L.s && g.phase === "main";
   if (L.z === "hand" && myMain && c.type === "character") P.adv.forEach((x, i) => { if (!x) out.add(`adv:${L.s}:${i}`); });
   if (L.z === "hand" && myMain && c.type === "item") P.adv.forEach((x, i) => { if (x) out.add(`adv:${L.s}:${i}`); });
-  if (L.z === "adv") P.adv.forEach((x, i) => { if (!x) out.add(`adv:${L.s}:${i}`); });
-  if ((L.z === "rest") && c.type === "character") P.adv.forEach((x, i) => { if (!x) out.add(`adv:${L.s}:${i}`); });
+  if (L.z === "adv" && freeOk()) P.adv.forEach((x, i) => { if (!x) out.add(`adv:${L.s}:${i}`); });
+  if ((L.z === "rest") && c.type === "character" && freeOk()) P.adv.forEach((x, i) => { if (!x) out.add(`adv:${L.s}:${i}`); });
   return out;
 }
 function boardHtml() {
@@ -1085,9 +1114,10 @@ function boardHtml() {
       ${reveal}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p><div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">Rematch</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
-    <div class="sim-hand" data-drop="hand:${me}">${g.p[me].hand.length ? g.p[me].hand.map(c => cardHtml(c, me, {drag: true, cls: g.phase === "discard" && g.active === me ? "drop-ok" : ""})).join("") : `<span class="hint">Your hand is empty.</span>`}</div>
+    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() ? g.p[me].hand.map(c => cardHtml(c, me, {face: false})).join("") : g.p[me].hand.map(c => cardHtml(c, me, {drag: true, cls: g.phase === "discard" && g.active === me ? "drop-ok" : ""})).join("")}</div>
     <aside class="sim-side">${railHtml()}</aside>
     ${g.tut && TUT ? tutHtml() : ""}
+    ${covered() ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
     <div class="rotate-msg"><div><div class="rot-ico" aria-hidden="true">⟲</div><b>Turn your phone sideways</b><span>The table is laid out for landscape.</span></div></div>
   </div>`;
 }
@@ -1143,7 +1173,7 @@ function lobbyHtml() {
       <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${status}</p>
       ${NET.seat === 0 ? `<div class="btnrow"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
   }
-  return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Exchange, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
+  return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Contact Phase, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
       <div class="btnrow"><button class="btn" id="l-tutorial">How to use the simulator</button><button class="btn" id="l-settings">Table &amp; sleeves</button></div></div>
     ${saved && saved.winner == null ? `<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>You have an unfinished solo game (turn ${saved.turn}).</span><button class="btn small primary" id="l-resume">Resume</button></div>` : ""}
     <div class="lobby">
@@ -1291,7 +1321,8 @@ function openSettings() {
     <div class="setrow"><b>Harmony payment</b><div class="seg" id="st-pay"><button data-v="auto" aria-pressed="${SET.autoPay}">Automatic</button><button data-v="manual" aria-pressed="${!SET.autoPay}">Manual</button></div></div>
     <label class="check"><input type="checkbox" id="st-boost" ${SET.autoBoost ? "checked" : ""}> Apply Inspo Boost automatically</label><br>
     <label class="check"><input type="checkbox" id="st-follow" ${SET.follow ? "checked" : ""}> Hot-seat: turn the board to whoever is acting</label><br>
-    <label class="check"><input type="checkbox" id="st-anim" ${SET.anim ? "checked" : ""}> Card animations</label>
+    <label class="check"><input type="checkbox" id="st-anim" ${SET.anim ? "checked" : ""}> Card animations</label><br>
+    <label class="check"><input type="checkbox" id="st-sandbox" ${SET.sandbox ? "checked" : ""}> Sandbox tools: draw, search and move cards by hand at any time (games on this device only)</label>
     <p class="muted" style="font-size:12px">Uploaded images stay on this device. Online opponents see your sleeve colour, not your uploaded image.</p>
     <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Done</button></div>`);
   const box = $(".modal .box");
@@ -1312,6 +1343,7 @@ function openSettings() {
   $("#st-boost").addEventListener("change", e => { SET.autoBoost = e.target.checked; saveSet(); });
   $("#st-follow").addEventListener("change", e => { SET.follow = e.target.checked; saveSet(); render(); });
   $("#st-anim").addEventListener("change", e => { SET.anim = e.target.checked; saveSet(); });
+  $("#st-sandbox").addEventListener("change", e => { SET.sandbox = e.target.checked; saveSet(); render(); });
 }
 
 /* ================= Interaction ================= */
@@ -1345,6 +1377,7 @@ function onDrop(u, target) {
   if (kind === "adv") {
     if (seat !== L.s) { toast("Play cards on your own side."); return; }
     if (L.z === "hand") { if (g.active !== seat || g.phase !== "main") { toast("You can play cards in your Main Phase."); return; } commit(gg => playCard(gg, seat, u, +col)); return; }
+    if (!freeOk()) { toast(FREE_MSG); return; }
     if (L.z === "adv" && !g.p[seat].adv[+col]) { commit(gg => { const P = gg.p[seat]; const sl = P.adv[L.col]; P.adv[L.col] = null; P.adv[+col] = sl; log(gg, seat, `${CN(sl.c.id).name} moved.`); }); return; }
     if ((L.z === "rest" || L.z === "res") && CN(L.card.id).type === "character" && !g.p[seat].adv[+col]) { commit(gg => { const d = detach(gg, u); gg.p[seat].adv[+col] = newSlot(d.card); log(gg, seat, `${CN(d.card.id).name} put into play.`); }); return; }
     return;
@@ -1354,6 +1387,7 @@ function onDrop(u, target) {
     if (g.active !== L.s || g.phase !== "main") { toast("You can play cards in your Main Phase."); return; }
     commit(gg => playCard(gg, L.s, u, null)); return;
   }
+  if (!freeOk()) { if (!(kind === "hand" && L.z === "hand")) toast(FREE_MSG); return; }
   if (kind === "hand") { if (L.z !== "hand") commit(gg => moveTo(gg, u, L.s, "hand")); return; }
   if (kind === "rest") { if (L.z === "adv") commit(gg => { retireSlot(gg, L.s, L.col, "effect"); }); else commit(gg => moveTo(gg, u, L.s, "rest")); return; }
   if (kind === "deck") { commit(gg => moveTo(gg, u, L.s, "top")); return; }
@@ -1413,10 +1447,12 @@ function onSel(a) {
     explore: gg => { const l = locate(gg, u); l.card.f = true; log(gg, l.s, `Used [Explore] on ${CN(l.card.id).name}.`); queue(gg, l.s, l.card, "explore"); },
     toadv: gg => { const P = gg.p[L.s], col = P.adv.findIndex(x => !x); if (col < 0) return "All slots are full."; const d = detach(gg, u); P.adv[col] = newSlot(d.card); }
   };
+  if (!["play", "tapab", "actab", "explore"].includes(a) && !freeOk()) { toast(FREE_MSG); return; }
   if (map[a]) { if (["rest", "hand", "retire", "plan", "top", "bottom", "toadv", "play"].includes(a)) SEL = null; commit(map[a]); }
 }
 function onTool(t) {
   const g = G, me = viewSeat(), P = g.p[me];
+  if (["draw", "shuffle", "mill", "scene", "untapall", "search", "look"].includes(t) && !freeOk()) { toast(FREE_MSG); return; }
   if (t === "draw") commit(gg => { draw(gg, me, 1); log(gg, me, "Drew 1 card."); });
   if (t === "shuffle") commit(gg => { shuffle(gg.p[me].main); log(gg, me, "Shuffled the deck."); });
   if (t === "mill") commit(gg => { const Q = gg.p[me]; if (Q.main.length) { const c = Q.main.pop(); Q.rest.push(c); log(gg, me, `Milled ${CN(c.id).name}.`); } });
@@ -1444,6 +1480,7 @@ function onDo(a) {
   if (a === "tutnext") { tutNext(); return; }
   if (a === "tutend") { finishTutorial(); return; }
   if (a === "flip") { VIEW = other(viewSeat()); SET.follow = false; saveSet(); render(); return; }
+  if (a === "showhand") { SEEN = viewSeat(); SEL = null; PREVIEW = null; PREVIEW_U = null; render(); return; }
   if (a === "rematch") {
     if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
     if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
@@ -1531,6 +1568,10 @@ document.addEventListener("click", e => {
   if (chz) { const i = +chz.dataset.choose; commit(gg => { const pk = gg.pick, en = gg.q[0]; if (!pk || pk.kind !== "choose" || !en) return; const op = en.ops[en.i]; gg.pick = null; en.ops.splice(en.i + 1, 0, ...op.options[i].ops); log(gg, pk.owner, `Chose: ${op.options[i].label}.`); en.i++; runQueue(gg); }); return; }
   const pr = e.target.closest("[data-pickref]");
   if (pr) { const [z, s, u] = pr.dataset.pickref.split(":"); commit(gg => resolvePick(gg, {z, s: +s, u})); return; }
+  const pp = e.target.closest("[data-planpick]");
+  if (pp) { commit(gg => { const pk = gg.pick, i = +pp.dataset.planpick; if (!pk || !canAct(pk.owner) || !pk.idx.includes(i) || pk.chosen.includes(i)) return;
+    pk.chosen.push(i);
+    if (pk.kind === "removeplan") { disruptPlan(gg, pk.owner, i); if (pk.chosen.length >= pk.n) finishPick(gg); } }); return; }
   const rp = e.target.closest("[data-revpick]");
   if (rp) { commit(gg => { const pk = gg.pick; if (!pk) return; const u = rp.dataset.revpick; const i = pk.chosen.indexOf(u); if (i >= 0) pk.chosen.splice(i, 1); else if (pk.chosen.length < pk.op.k) pk.chosen.push(u); }); return; }
   const pile = e.target.closest("[data-pile]");
@@ -1585,8 +1626,9 @@ function markTutDone() {
 }
 async function gate(run) {
   if (await tutDone()) { run(); return; }
-  openModal(`<h2 style="font-size:20px">Quick tutorial first</h2><p class="muted">Before your first match, take a short guided tour of the table: reading cards, playing them, and moving through your turn. You only do this once${H.S.me ? " for your account, on any device" : ""}.</p><div class="btnrow" style="justify-content:flex-end"><button class="btn" data-close>Not now</button><button class="btn primary" id="m-tut">Start the tutorial</button></div>`);
+  openModal(`<h2 style="font-size:20px">Quick tutorial first</h2><p class="muted">Before your first match, take a short guided tour of the table: reading cards, playing them, and moving through your turn. You only do this once${H.S.me ? " for your account, on any device" : ""}.</p><div class="btnrow" style="justify-content:flex-end"><button class="btn" id="m-skip">Skip and play</button><button class="btn primary" id="m-tut">Start the tutorial</button></div>`);
   $("#m-tut").onclick = () => { closeLayer(); startTutorial(run); };
+  $("#m-skip").onclick = () => { closeLayer(); run(); };  // never block a game (a friend may be waiting for a room code)
 }
 const TUT_STEPS = [
   {t: "Welcome to the table", b: "This is a practice game for learning the controls. Your side is the bottom half; your rival sits at the top.", hl: ".sim-board"},
@@ -1595,8 +1637,8 @@ const TUT_STEPS = [
   {t: "Play it", b: "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
   {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes"},
   {t: "Your Story", pos: "right", b: "These four cards are your Story. Move through all four Stages to win. The small face-down cards are Plans: they block your rival from advancing until they're disrupted.", hl: ".side.me .story"},
-  {t: "The next-step button", pos: "left", b: "The big button on the right always does the next step of your turn: Go to Exchange, Resolve Contact, End turn and so on.", hl: ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the big button to end this turn."},
-  {t: "The Exchange", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Advances your Story or Disrupts a Plan.", hl: ".midline"},
+  {t: "The next-step button", pos: "left", b: "The big button on the right always does the next step of your turn: Go to Contact, Resolve Contact, End turn and so on.", hl: ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the big button to end this turn."},
+  {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Advances your Story or Disrupts a Plan.", hl: ".midline"},
   {t: "Menu and Undo", pos: "left", b: "☰ Menu holds the extras: draw, search your deck, shuffle, flip a coin, table and sleeve styles, concede, and this tutorial. In solo games ↶ Undo takes back your last move.", hl: "[data-do=menu], [data-do=undo]"},
   {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else shows up on the right with the card text.", final: true}
 ];

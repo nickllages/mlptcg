@@ -299,3 +299,14 @@ details.logbox .log{margin-top:7px}
 .netchip{font-size:11px;font-weight:800;border-radius:999px;padding:2px 9px;white-space:nowrap}
 .netchip.ok{background:rgba(124,242,156,.15);color:#7CF29C}
 .netchip.warn{background:rgba(255,138,155,.16);color:#FF8A9B}
+
+/* Hot-seat hand-off cover */
+.sim-full .handoff { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(12, 8, 24, .82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.sim-full .handoff > div { max-width: 340px; text-align: center; padding: 24px; border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+.sim-full .handoff h2 { font-size: 22px; margin: 6px 0 4px; }
+.sim-full .handoff p { font-size: 14px; opacity: .85; margin: 0 0 14px; }
+.sim-full .handoff .ho-ico { font-size: 34px; display: block; }
+/* Plans seen with a "Look at" effect */
+.planpeek { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.planpeek .pp { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.08); cursor: default; }
+.planpeek .pp span { font-size: 11px; opacity: .7; min-width: 52px; }

@@ -146,18 +146,19 @@ function ownershipOf(d) {
 }
 async function refreshAccount() {
   try {
+    if (STATIC_SITE && !apiBase()) throw new Error("no server");  // the website has no server unless you connect one
     const st = await api("GET", "/status");
-    S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code; S.lan = st.lan || [];
+    S.online = true; S.me = st.user; S.ai = st.ai; S.invite = st.invite_code; S.lan = st.lan || []; S.canSetupAI = !!st.can_setup_ai;
     if (st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
       updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
     if (S.me) {
       const [c, dk] = await Promise.all([api("GET", "/collection"), api("GET", "/decks")]);
       S.own = c.collection || {}; S.decks = dk.decks || [];
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
-  } catch { S.online = false; S.me = null; S.ai = null; }
+  } catch { S.online = false; S.me = null; S.ai = null; S.canSetupAI = false; }
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
-    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Accounts, collections, the AI assistant and playing friends need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
+    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, create a room and send the code to a friend. Accounts, collections and the AI assistant need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
     $("#connect-btn").onclick = showConnect;
   }
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
@@ -779,7 +780,8 @@ function renderChat(typing) {
 function renderAssistant() {
   const st = $("#a-status");
   if (!S.online) st.innerHTML = `<i></i><span>Server offline: the assistant needs the MLPTCG server.</span>`;
-  else st.innerHTML = `<i class="${S.ai && S.ai.ready ? "on" : ""}"></i><span>${S.ai && S.ai.ready ? "Local AI ready: " + esc(S.ai.model) : esc((S.ai && S.ai.message) || "Built-in helper")}</span>`;
+  else st.innerHTML = `<i class="${S.ai && S.ai.ready ? "on" : ""}"></i><span>${S.ai && S.ai.ready ? "Local AI ready: " + esc(S.ai.model) : "Built-in helper (the local AI isn't set up)"}</span>${S.canSetupAI ? ` <button class="btn small" id="a-setup" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up the AI"}</button>` : ""}`;
+  const sb = $("#a-setup"); if (sb) sb.onclick = showAISetup;
   renderChat();
 }
 let chatBusy = false;
@@ -957,6 +959,7 @@ function showAccount() {
   openModal(`<h2 style="font-size:20px">${esc(S.me.username)}${S.me.is_admin ? ` <span class="tag acc">admin</span>` : ""}</h2>
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
     ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
+    ${S.canSetupAI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
     <form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password<input type="password" id="pw-old" autocomplete="current-password" required></label>
       <label>New password<input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
@@ -964,9 +967,42 @@ function showAccount() {
       <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
   $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
+  if ($("#ac-ai")) $("#ac-ai").onclick = () => { closeLayer(); showAISetup(); };
   $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
 }
 $("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
+
+/* AI assistant setup: optional. Installs Ollama and a model on the host PC from the app (see server/ai_setup.py). */
+async function showAISetup() {
+  let st; try { st = await api("GET", "/ai/setup"); } catch (e) { toast(e.message); return; }
+  const cur = st.models.some(m => m.id === st.model) ? st.model : st.models[0].id;
+  openModal(`<h2 style="font-size:20px">AI assistant</h2>
+    <p style="font-size:14px">MLPTCG works without it: a built-in helper answers card and deck questions. The local AI understands plain English much better and runs privately on this PC, using <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> (free).</p>
+    <div class="form"><label>Model<select id="ai-model">${st.models.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label></div>
+    <p class="muted" style="font-size:12px" id="ai-what"></p>
+    <div id="ai-prog" style="margin:10px 0" hidden><div class="ai-bar"><i></i></div><p style="font-size:13px;margin:6px 0 0" id="ai-msg"></p></div>
+    <div class="err" id="ai-err"></div>
+    <div class="btnrow" style="justify-content:space-between;margin-top:12px"><button class="btn" data-close>Close</button><button class="btn primary" id="ai-go"></button></div>`);
+  const what = s => $("#ai-what").textContent = s.installed ? (s.running ? "Ollama is installed and running." : "Ollama is installed but not running; setup will start it.") : (s.windows ? "Setup downloads Ollama from ollama.com (about 2 GB), checks its signature and installs it for this Windows user. By installing it you accept Ollama's license." : "Install Ollama from ollama.com/download first, then press Download the model.");
+  const show = s => {
+    if (!$("#ai-go")) return false;
+    what(s);
+    const ready = S.ai && S.ai.ready && s.model === $("#ai-model").value;
+    $("#ai-go").textContent = s.busy ? "Working…" : s.installed ? (ready ? "Ready" : "Download the model") : "Install and set up";
+    $("#ai-go").disabled = s.busy || ready || (!s.installed && !s.windows);
+    $("#ai-model").disabled = s.busy;
+    $("#ai-prog").hidden = !(s.busy || s.stage === "done");
+    $("#ai-msg").textContent = s.message || "";
+    $(".ai-bar i").style.width = s.progress != null ? Math.round(s.progress * 100) + "%" : "100%";
+    $(".ai-bar").classList.toggle("indet", s.busy && s.progress == null);
+    $("#ai-err").textContent = s.error || "";
+    return s.busy;
+  };
+  const poll = async () => { try { const s = await api("GET", "/ai/setup"); if (show(s)) setTimeout(poll, 1000); else { await refreshAccount(); if ($("#ai-go")) show(s); if (s.stage === "done") toast("The AI assistant is ready"); } } catch {} };
+  $("#ai-model").onchange = () => show(st);
+  $("#ai-go").onclick = async () => { try { const s = await api("POST", "/ai/setup", {model: $("#ai-model").value}); show(s); setTimeout(poll, 800); } catch (e) { $("#ai-err").textContent = e.message; } };
+  if (show(st)) setTimeout(poll, 800);
+}
 
 /* ================= Main menu dropdowns and colour theme ================= */
 function closeMenus(except) { $$(".menu .mi.open").forEach(mi => { if (mi !== except) { mi.classList.remove("open"); const b = $(".mbtn", mi); if (b) b.setAttribute("aria-expanded", "false"); } }); }

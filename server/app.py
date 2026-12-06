@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine import Engine  # noqa: E402
 import ai  # noqa: E402
 import updater  # noqa: E402
+import ai_setup  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -46,9 +47,13 @@ def load_config():
     if os.path.exists(CONFIG_PATH):
         with open(CONFIG_PATH, encoding="utf-8") as f:
             cfg.update(json.load(f))
+    save_config(cfg)
+    return cfg
+
+
+def save_config(cfg):
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
-    return cfg
 
 
 CFG = load_config()
@@ -339,7 +344,32 @@ def api_status(h, _):
     local = h.client_address[0] in ("127.0.0.1", "::1")  # the PC MLPTCG runs on
     h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
                       "invite_code": CFG["invite_code"] if admin else None, "lan": lan,
-                      "update": updater.status() if admin or local else None})
+                      "update": updater.status() if admin or local else None, "can_setup_ai": ai_setup_allowed(h)})
+
+
+def ai_setup_allowed(h):
+    """The AI is installed on the host PC, so only someone at that PC or the admin may start it."""
+    u = h.current_user()
+    if u and u["is_admin"]:
+        return True
+    host = (h.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+    return h.client_address[0] in ("127.0.0.1", "::1") and host in ("localhost", "127.0.0.1", "::1")
+
+
+def api_ai_setup_get(h, _):
+    if not ai_setup_allowed(h):
+        raise ApiError(403, "Only the PC MLPTCG runs on, or the admin, can set up the AI assistant.")
+    h.send_json(200, ai_setup.status(CFG))
+
+
+def api_ai_setup_post(h, _):
+    if not ai_setup_allowed(h):
+        raise ApiError(403, "Only the PC MLPTCG runs on, or the admin, can set up the AI assistant.")
+    try:
+        started = ai_setup.start(CFG, save_config, h.body().get("model") or CFG.get("model") or "qwen3:8b")
+    except ValueError:
+        raise ApiError(400, "Unknown model.")
+    h.send_json(200, {"started": started, **ai_setup.status(CFG)})
 
 
 def api_register(h, _):
@@ -739,6 +769,8 @@ ROUTES = {
     ("PUT", "/api/prefs"): api_prefs_put,
     ("POST", "/api/tool/:id"): api_tool,
     ("POST", "/api/chat"): api_chat,
+    ("GET", "/api/ai/setup"): api_ai_setup_get,
+    ("POST", "/api/ai/setup"): api_ai_setup_post,
 }
 
 
