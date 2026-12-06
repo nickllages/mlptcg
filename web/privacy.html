@@ -18,16 +18,28 @@ a{color:var(--accent)}
 <body>
 <main>
 <h1>MLPTCG privacy policy</h1>
-<p class="muted">Last updated 2 December 2026</p>
+<p class="muted">Last updated 6 December 2026</p>
 
 <h2>Summary</h2>
-<p>MLPTCG doesn't run any servers of its own and doesn't collect, sell or share your data. There are no ads, analytics or trackers.</p>
+<p>MLPTCG only stores what it needs to keep your account, decks and collection, and never sells or shares your data. There are no ads, analytics or trackers. You can use the app without an account.</p>
 
 <h2>On your device</h2>
 <p>The app works offline. Decks you build without signing in, your settings, table backgrounds and the assistant chat history are saved only on your device, in the app's local storage. Uninstalling the app deletes them.</p>
 
-<h2>When you connect to an MLPTCG server</h2>
-<p>Accounts, collections, the AI assistant and online games are optional and only work if you connect the app to an MLPTCG server that you or a friend run on a computer you control. In that case the app sends that server your username, password, decks, collection, assistant questions and game moves. The server stores passwords only as salted one-way hashes and keeps everything on that computer. The app's developer never receives this information. Ask whoever runs the server if you want your account deleted; they can remove it from the server's database.</p>
+<h2>Online accounts</h2>
+<p>Signing in is optional. If you create an account, MLPTCG keeps it with Supabase, the hosting service that runs the app's online accounts (<a href="https://supabase.com/privacy">Supabase's privacy policy</a>). It stores:</p>
+<ul>
+<li>your username and, for username accounts, your password (Supabase stores only a one-way hash of it). Username accounts don't ask for an email address;</li>
+<li>if you sign in with Google instead: the name, email address and profile picture Google shares when you agree on Google's sign-in screen. MLPTCG uses them only to identify your account and never emails you;</li>
+<li>your saved decks, your collection and your app preferences, so they follow you between devices.</li>
+</ul>
+<p>To delete your account and everything stored with it, open an issue on the GitHub page listed below or ask the developer, and it will be removed.</p>
+
+<h2>Online games</h2>
+<p>Online games connect the two players' devices directly. PeerJS's free public service introduces the two devices, and the game moves then go device to device, through PeerJS's relay servers only when a direct link isn't possible. Game moves aren't stored anywhere once the game ends.</p>
+
+<h2>When you connect to your own MLPTCG server</h2>
+<p>You can also connect the app to an MLPTCG server that you or a friend run on a computer you control, for accounts, collections and the AI assistant. In that case the app sends that server your username, password, decks, collection, assistant questions and game moves. The server stores passwords only as salted one-way hashes and keeps everything on that computer. The app's developer never receives this information. Ask whoever runs the server if you want your account deleted; they can remove it from the server's database.</p>
 
 <h2>Third parties</h2>
 <ul>
@@ -36,7 +48,7 @@ a{color:var(--accent)}
 </ul>
 
 <h2>Children</h2>
-<p>The app doesn't knowingly collect personal information from anyone. Accounts exist only on private servers run by the people who use them.</p>
+<p>The app doesn't knowingly collect personal information from children under 13. If you believe a child has created an account, contact us as below and it will be deleted.</p>
 
 <h2>Contact</h2>
 <p>Questions about this policy: open an issue on the app's GitHub page, <a href="https://github.com/nickllages/mlptcg-site">github.com/nickllages/mlptcg-site</a>.</p>

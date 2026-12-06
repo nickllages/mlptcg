@@ -1508,7 +1508,7 @@ function slotHtml(seat, col) {
     const base = CN(sl.c.id).insp || 0, v = inspOf(g, seat, sl);
     inner = cardHtml(sl.c, seat, {tap: sl.tapped, drag: true, ref: rk, cls: pk.has(rk) ? (ch.has(rk) ? "sel" : "") : ""})
       + `<span class="ins ${v > base ? "up" : v < base ? "down" : ""}" title="Inspiration">${v}</span>`
-      + (sl.item ? `<div class="itm">${cardHtml(sl.item, seat, {cls: "tiny " + (pk.has(`item:${seat}:${col}`) ? (ch.has(`item:${seat}:${col}`) ? "sel" : "drop-ok") : ""), drag: true, ref: `item:${seat}:${col}`})}</div>` : "")
+      + (sl.item ? `<div class="itm" title="${esc(CN(sl.c.id).name)} is Adorned with ${esc(CN(sl.item.id).name)}">${cardHtml(sl.item, seat, {cls: (pk.has(`item:${seat}:${col}`) ? (ch.has(`item:${seat}:${col}`) ? "sel" : "drop-ok") : ""), drag: true, ref: `item:${seat}:${col}`})}</div>` : "")
       + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
@@ -1518,7 +1518,7 @@ function slotHtml(seat, col) {
           return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : canD ? `<button class="abil" data-abil="dact:${seat}:${col}" title="Discard a card to use the ability">Ability</button>` : ""; })();
   }
   const tt = TT.has(rk);
-  return `<div class="slot ${sl ? "filled" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
+  return `<div class="slot ${sl ? "filled" : ""} ${sl && sl.item ? "has-item" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
 }
 function sideHtml(seat, isOpp) {
   const g = G, P = g.p[seat];
@@ -1739,8 +1739,9 @@ function boardHtml() {
   const roomInfo = NET ? ` · Room <b class="mono">${esc(NET.code)}</b>` : g.goldfish ? " · Practice" : " · Solo";
   const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
-  return `<div class="sim-full" style="--scale:${SET.size}">
+  return `<div class="sim-full ${SET.inspOff ? "insp-off" : ""}" style="--scale:${SET.size}">
     <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span>${link}<span class="sp"></span>
+      <button class="sbtn sm insptog" data-do="insp" aria-pressed="${!SET.inspOff}" title="Show or hide the Card details panel">${SET.inspOff ? "▸ Details" : "◂ Details"}</button>
       ${!NET && !g.tut ? `<button class="sbtn sm" data-do="undo" ${HIST.length ? "" : "disabled"} aria-label="Undo">↶ Undo</button>` : ""}<button class="sbtn sm" data-do="menu" aria-haspopup="dialog">☰ Menu</button></div>
     <aside class="sim-insp" aria-label="Card details">${inspHtml()}</aside>
     <div class="sim-board" style="${bgCss("board", SET.board)}">
@@ -2145,6 +2146,7 @@ function onDo(a) {
   if (a === "tutend") { finishTutorial(); return; }
   if (a === "flip") { VIEW = other(viewSeat()); SET.follow = false; saveSet(); render(); return; }
   if (a === "showhand") { SEEN = viewSeat(); SEL = null; PREVIEW = null; PREVIEW_U = null; render(); return; }
+  if (a === "insp") { SET.inspOff = !SET.inspOff; saveSet(); render(); return; }
   if (a === "rematch") {
     if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
     if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
