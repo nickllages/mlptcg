@@ -148,6 +148,7 @@
         <p>1 Main Character, 50 Main Deck, 15 Scene Deck, 4 Story cards. Up to 4 copies of a card number; Everyday Scenes are unlimited.</p>
       </div>
       <div class="btnrow">
+        <select id="b-open" aria-label="Open a saved deck to edit"></select>
         <button class="btn" id="b-new">New deck</button>
         <button class="btn" id="b-import">Import list</button>
         <button class="btn" id="b-copy">Copy list</button>
@@ -270,15 +271,22 @@
     <div class="dl-grid">
       <article class="dl-card live">
         <div class="dl-top"><span class="dl-ico" aria-hidden="true">⊞</span><div><h2>Windows</h2><span class="tag ok">Available now</span></div></div>
-        <p>Windows 10 or 11. About 30 MB, plus Python (free).</p>
+        <p>Windows 10 or 11. One small installer sets everything up, with nothing else to install first.</p>
+        <a class="btn primary dl-btn" href="https://nickllages.github.io/mlptcg-site/MLPTCG-Setup.exe" download>Download MLPTCG Setup (.exe)</a>
         <ol class="dl-steps">
-          <li><b>Install Python 3.12 or newer</b> from <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">python.org</a>. In the installer, tick <b>Add python.exe to PATH</b>.</li>
-          <li><b>Download MLPTCG</b> with the button below, then right-click the ZIP → <b>Extract All…</b> into a folder you'll keep, such as <span class="mono">Documents\MLPTCG</span>.</li>
-          <li>In that folder, open <span class="mono">scripts</span>, right-click <span class="mono">create-shortcut.ps1</span> → <b>Run with PowerShell</b>. This adds MLPTCG to your Desktop and Start Menu.</li>
-          <li><b>Open MLPTCG</b> from the Desktop and sign in with your MLPTCG account (or create one). Your decks and collection follow you between the app, this website and your phone.</li>
+          <li><b>Open MLPTCG-Setup.exe</b> from your downloads.</li>
+          <li>Windows may say <b>"Windows protected your PC"</b>, because MLPTCG is a small free project without a paid code-signing certificate. Click <b>More info → Run anyway</b>.</li>
+          <li><b>Pick your options</b>: a Desktop shortcut, starting with Windows, and the optional <b>AI deck assistant</b> (Setup suggests the model that suits your PC's memory). Click <b>Install</b>.</li>
+          <li><b>Open MLPTCG</b> and sign in with your MLPTCG account (or create one). Your decks and collection follow you between the app, this website and your phone.</li>
         </ol>
-        <p class="muted" style="font-size:13px">If Windows asks about the firewall, allow private networks so phones on your Wi-Fi can connect. Want the AI assistant? Open <b>Assistant</b> in the app and press <b>Set up the AI</b>.</p>
-        <a class="btn primary dl-btn" href="https://github.com/nickllages/mlptcg/archive/refs/heads/main.zip" rel="noopener">Download for Windows (.zip)</a>
+        <p class="muted" style="font-size:13px">Setup installs for your Windows user only (no administrator needed), downloads a private copy of Python from python.org and the latest MLPTCG from GitHub, and adds MLPTCG to Installed apps so you can remove it like any other program. MLPTCG then keeps itself up to date. If Windows asks about the firewall, allow private networks so phones on your Wi-Fi can connect.</p>
+        <details class="dl-manual"><summary>Prefer to set it up by hand?</summary>
+          <ol class="dl-steps">
+            <li>Install <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">Python 3.12 or newer</a> and tick <b>Add python.exe to PATH</b>.</li>
+            <li><a href="https://github.com/nickllages/mlptcg/archive/refs/heads/main.zip" rel="noopener">Download the ZIP</a>, right-click it → <b>Extract All…</b> into a folder you'll keep.</li>
+            <li>In that folder, right-click <span class="mono">scripts\create-shortcut.ps1</span> → <b>Run with PowerShell</b>, then open MLPTCG from the Desktop.</li>
+          </ol>
+        </details>
         <p class="muted" style="font-size:12px;margin:8px 0 0">Free and open source: <a href="https://github.com/nickllages/mlptcg" target="_blank" rel="noopener">github.com/nickllages/mlptcg</a></p>
       </article>
       <article class="dl-card soon">
@@ -337,7 +345,7 @@
           <li><b>[Appear]</b>: triggers when the card is played. <b>[Farewell]</b>: triggers when the Character retires.</li>
           <li><b>[Pre-Plan]</b>: triggers when the card is revealed from a Plan.</li>
           <li><b>[Adventure]</b>: works while the Character is in the Adventure Zone. <b>[Tap]</b>: tap it to use the ability.</li>
-          <li><b>Rest Zone</b>: the discard pile (some cards say Retirement Area).</li>
+          <li><b>Retirement Area</b>: the discard pile. Retired Characters, used Events and discarded cards go here.</li>
           <li><b>「Name」</b>: refers to every card with that name, across printings.</li>
         </ul>
       </section>

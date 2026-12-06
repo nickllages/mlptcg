@@ -30,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UPD = os.path.join(ROOT, ".updates")
 STATE_PATH = os.path.join(UPD, "state.json")
 # Never written or deleted by an update: your data, settings, logs, and build outputs.
-KEEP = ("db/", "config.json", "server.log", ".updates/", ".git/", "site/", "web/data.js", "web/app-source.html",
+KEEP = ("db/", "config.json", "server.log", ".updates/", ".git/", "site/", "web/data.js", "web/app-source.html", "runtime/",
+        "Uninstall MLPTCG.exe", "mobile/",
         "mobile/node_modules/", "mobile/www/", "mobile/dist/", "mobile/android/app/build/", "mobile/android/build/",
         "mobile/android/.gradle/", "mobile/android/app/src/main/assets/")
 CHECK_EVERY = 6 * 3600

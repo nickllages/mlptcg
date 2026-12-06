@@ -45,7 +45,7 @@ def load_config():
     cfg = {"host": "0.0.0.0", "port": 8765, "invite_code": secrets.token_urlsafe(6),
            "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": True}
     if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, encoding="utf-8") as f:
+        with open(CONFIG_PATH, encoding="utf-8-sig") as f:  # tolerate a BOM (e.g. saved by Notepad)
             cfg.update(json.load(f))
     save_config(cfg)
     return cfg
@@ -344,7 +344,8 @@ def api_status(h, _):
     local = h.client_address[0] in ("127.0.0.1", "::1")  # the PC MLPTCG runs on
     h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
                       "invite_code": CFG["invite_code"] if admin else None, "lan": lan,
-                      "update": updater.status() if admin or local else None, "can_setup_ai": ai_setup_allowed(h)})
+                      "update": updater.status() if admin or local else None, "can_setup_ai": ai_setup_allowed(h),
+                      "ai_setup_busy": bool(ai_setup.STATE["busy"]) and (admin or local)})
 
 
 def ai_setup_allowed(h):
@@ -839,6 +840,13 @@ def main():
         return
     srv.daemon_threads = True
     updater.start_background(CFG)
+    want = CFG.pop("setup_ai", None)  # chosen in MLPTCG-Setup.exe: install the AI assistant on first start
+    if want:
+        save_config(CFG)
+        try:
+            ai_setup.start(CFG, save_config, want)
+        except ValueError:
+            pass
     print("MLPTCG is running.")
     print(f"  On this PC:      http://localhost:{port}")
     if host == "0.0.0.0":

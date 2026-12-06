@@ -23,6 +23,10 @@ function key(id) {
   if (C[s]) r = s; else { const s2 = s.replace(/P$/, ""); if (C[s2]) r = s2; }
   KEY.set(id, r); return r;
 }
+// Data fix: SD01-SPR06 "Meteor Shower" is an Event (the wiki lists it so; its text has no Item abilities).
+if (C["SD01-SPR06"] && C["SD01-SPR06"].type === "item") C["SD01-SPR06"].type = "event";
+// A few base cards only carry their rules text on an alternate-art copy (BP03-ER01/02): give the base card that text.
+for (const c of D.cards) { const b = C[key(c.id)]; if (b && b !== c && !b.text && c.text && !/art card\)$/.test(c.text)) b.text = c.text; }
 const TYPE_LABEL = {"character": "Character", "event": "Event", "item": "Item", "scene": "Scene", "story": "Story", "main-character": "Main Character", "token": "Token"};
 const typeLabel = t => TYPE_LABEL[t] || (t || "Card");
 const ZONE_OF = t => t === "main-character" ? "mc" : t === "scene" ? "scene" : t === "story" ? "story" : (t === "character" || t === "event" || t === "item") ? "main" : null;
@@ -154,6 +158,7 @@ async function refreshAccount() {
   let st = null;
   if (!(STATIC_SITE && !apiBase())) { try { st = await api("GET", "/status"); } catch {} }  // the website has no server unless you connect one
   S.server = !!st; S.ai = st ? st.ai : null; S.lan = st ? st.lan || [] : []; S.canSetupAI = !!(st && st.can_setup_ai);
+  if (st && st.ai_setup_busy && S.canSetupAI && !S.aiShown) { S.aiShown = true; setTimeout(showAISetup, 600); }  // started by the installer
   if (st && st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
     updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
   try {
@@ -657,6 +662,10 @@ function renderBuilder() {
 function renderSaved() {
   const el = $("#b-saved"); if (!el) return;
   const list = S.decks.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  // The dropdown at the top: open any saved deck to keep editing it.
+  const open = list.some(d => d.id === B.id);
+  $("#b-open").innerHTML = `<option value="">${list.length ? (open ? "Editing a saved deck" : "Open a saved deck…") : "No saved decks yet"}</option>` + list.map(d => `<option value="${esc(d.id)}" ${d.id === B.id ? "selected" : ""}>${esc(d.name)} (${zsum(d.main)}/${zsum(d.scene)}/${zsum(d.story)})</option>`).join("");
+  $("#b-open").disabled = !list.length;
   $("#b-savedn").textContent = list.length ? `${list.length} saved${S.me ? " to your account" : " on this device"}` : "";
   el.innerHTML = list.length ? list.map(d => `<div class="saved"><div style="width:30px">${d.mc ? art(d.mc) : ""}</div><div class="nm" data-load="${esc(d.id)}"><b>${esc(d.name)}</b><span>${zsum(d.main)}/${zsum(d.scene)}/${zsum(d.story)} · ${d.updated ? new Date(d.updated).toLocaleDateString() : ""}${d.id === B.id ? " · open now" : ""}</span></div><button class="btn small" data-load="${esc(d.id)}">Open</button><button class="btn small" data-del="${esc(d.id)}" aria-label="Delete ${esc(d.name)}">Delete</button></div>`).join("")
     : `<p class="muted" style="font-size:13px">No saved decks yet. ${S.me ? "Press “Save deck” to keep this one." : S.online ? "Sign in to save decks to your account, or save on this device." : "Decks save on this device."}</p>`;
@@ -692,6 +701,7 @@ $("#b-cost").addEventListener("change", e => { BS.cost = e.target.value; renderB
 $("#b-arch").addEventListener("change", e => { BS.fit = e.target.checked; renderBuilder(); });
 $("#b-owned").addEventListener("change", e => { BS.owned = e.target.checked; renderBuilder(); });
 segBind($("#b-mtabs"), v => { $("#builder").dataset.show = v; });
+$("#b-open").addEventListener("change", e => { const d = S.decks.find(x => x.id === e.target.value); if (d) { loadIntoBuilder(d); toast(`Opened ${d.name}`); } });
 $("#b-new").addEventListener("click", () => { B = blankDeck(); saveDraft(); renderBuilder(); toast("Started a new deck"); });
 $("#b-save").addEventListener("click", saveDeck);
 $("#b-copy").addEventListener("click", () => copyText(deckText(B.name, B.mc, zonesToMaps(B)), "Decklist copied"));
@@ -940,7 +950,10 @@ function showConnect() {
 /* ================= Account ================= */
 function showAuth(mode) {
   mode = mode || "in";
+  const g = S.cloud && !IS_NATIVE && MLPCloud.googleOn();
   openModal(`<div class="seg" id="au-mode" style="margin-bottom:12px"><button data-v="in" aria-pressed="${mode === "in"}">Sign in</button><button data-v="up" aria-pressed="${mode === "up"}">Create account</button></div>
+    ${g ? `<button type="button" class="btn gbtn" id="au-google"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continue with Google</button>
+    <div class="or-line"><span>or with a username</span></div>` : ""}
     <form class="form" id="au-form">
       <label>Username<input id="au-u" autocomplete="username" required></label>
       <label>Password<input id="au-p" type="password" autocomplete="${mode === "in" ? "current-password" : "new-password"}" required></label>
@@ -950,6 +963,7 @@ function showAuth(mode) {
       <div class="btnrow"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="au-go" type="submit">${mode === "in" ? "Sign in" : "Create account"}</button></div>
     </form>`);
   segBind($("#au-mode"), v => showAuth(v));
+  if ($("#au-google")) $("#au-google").onclick = async () => { $("#au-google").disabled = true; try { await MLPCloud.google(); } catch (er) { $("#au-err").textContent = er.message; $("#au-google").disabled = false; } };
   $("#au-u").focus();
   $("#au-form").onsubmit = async e => {
     e.preventDefault(); $("#au-err").textContent = ""; $("#au-go").disabled = true;
@@ -970,18 +984,31 @@ function showAccount() {
     ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
     ${S.cloud && S.server ? `<p style="font-size:14px">Had an account in this PC's own MLPTCG before? <button class="btn small" id="ac-import" type="button">Copy its decks and collection here</button></p>` : ""}
     ${S.canSetupAI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
-    <form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
+    ${S.me.google ? `<p class="muted" style="font-size:13px">You sign in with Google.</p>` : `<form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password<input type="password" id="pw-old" autocomplete="current-password" required></label>
       <label>New password<input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
       <div class="err" id="pw-err"></div>
-      <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>
+      <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>`}
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
-  $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
+  if ($("#pw-form")) $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
   if ($("#ac-ai")) $("#ac-ai").onclick = () => { closeLayer(); showAISetup(); };
   if ($("#ac-import")) $("#ac-import").onclick = () => { closeLayer(); showImportLocal(); };
   $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
 }
-$("#userbtn").addEventListener("click", () => S.me ? showAccount() : S.online ? showAuth() : null);
+$("#userbtn").addEventListener("click", () => S.me ? (S.me.chosen === false ? showPickName() : showAccount()) : S.online ? showAuth() : null);
+
+/* First Google sign-in: the account got a username made from the Google name; offer to pick one (once). */
+function showPickName() {
+  openModal(`<h2 style="font-size:20px">Pick your username</h2><p class="muted" style="font-size:14px">This is the name other players see. You can choose it once.</p>
+    <form class="form" id="pn-form"><label>Username<input id="pn-u" value="${esc(S.me.username)}" autocomplete="off" required maxlength="24"></label>
+    <div class="err" id="pn-err"></div><div class="btnrow"><button class="btn primary" id="pn-go">Save</button></div></form>`);
+  $("#pn-u").select();
+  $("#pn-form").onsubmit = async e => {
+    e.preventDefault(); $("#pn-err").textContent = ""; $("#pn-go").disabled = true;
+    try { await MLPCloud.setUsername($("#pn-u").value); await refreshAccount(); closeLayer(); toast(`Welcome, ${S.me.username}`); route(); }
+    catch (er) { $("#pn-err").textContent = er.message; $("#pn-go").disabled = false; }
+  };
+}
 
 /* Copy decks and collection from an account in the PC server's own database (from before cloud accounts). */
 function showImportLocal() {
@@ -1154,6 +1181,19 @@ function offerRestart(p) {
 }
 
 route();
-refreshAccount().then(route);
+(async () => {
+  // Coming back from Google sign-in: finish it before loading the account.
+  const back = window.MLPCloud && MLPCloud.on() ? await MLPCloud.finishRedirect() : null;
+  const local = back && back.ok ? lsGet("hdl-local-decks", []) : [];
+  await refreshAccount();
+  if (back && back.error) toast("Google sign-in didn't finish: " + back.error);
+  if (back && back.ok && S.me) {
+    for (const d of local) if (!S.decks.some(x => x.id === d.id)) { try { const r = await api("PUT", "/decks/" + encodeURIComponent(d.id), d); S.decks.push(r.deck); } catch {} }
+    if (local.length) lsSet("hdl-local-decks", []);
+  }
+  route();
+  if (S.me && S.me.chosen === false) showPickName();
+  else if (back && back.ok && S.me) toast(`Signed in as ${S.me.username}`);
+})();
 otaStart();
 })();

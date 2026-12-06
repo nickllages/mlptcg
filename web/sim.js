@@ -1,5 +1,5 @@
 /* MLPTCG simulator.
-   Rules engine (setup, mulligan, Plans, turn steps, Harmony, Contact Phase, Inspo Boost, Advance Story / Disrupt Plan,
+   Rules engine (setup, mulligan, Plans, turn steps, Harmony, Contact Phase, Inspo Boost, Promote Story / Intervene the Plan,
    hand limit, deck-out, win), an effect parser that automates common card text with target picking, and a
    "resolve by hand" prompt for anything it can't parse. Solo (goldfish or both sides) and online rooms. */
 (function () {
@@ -12,6 +12,7 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const other = s => 1 - s;
 const rid = () => Math.random().toString(36).slice(2, 10);
 const STAGES = ["I", "II", "III", "IV"];
+const REVEAL_MS = 6000;  // how long a played Event or a revealed Plan stays on screen
 const PHASES = [["start", "Start"], ["main", "Main"], ["exchange", "Contact"], ["end", "End"]];
 
 /* ================= Table customization ================= */
@@ -67,9 +68,12 @@ function parseDesc(d) {
   if (/face-down/i.test(d)) o.faceDown = true;
   if (/face-up/i.test(d)) o.faceUp = true;
   if (/untapped/i.test(d)) o.untapped = true;
+  else if (/\btapped\b/i.test(d)) o.tapped = true;
   if (/had a Treat|has a Treat/i.test(d)) o.treat = true;
   if ((m = d.match(/(?:has had|has) an? (Treat|Present)/i))) o.tok = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
   if ((m = d.match(/has no (Treat|Present)/i))) o.notok = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+  if (/^\s*Presents?\s*$/i.test(d)) o.tok = "Present";
+  if (o.kw.includes("Inspo Boost")) { o.kw = o.kw.filter(k => k !== "Inspo Boost"); o.hasBoost = true; }
   if (/adorned with (?:an )?Items?/i.test(d)) { o.adorned = true; if (o.type === "item") o.type = /Character/i.test(d) ? "character" : null; if (!o.type) o.type = "character"; }
   if (/\bAdorning Items?\b/i.test(d)) { o.adorning = true; o.type = "item"; }
   return o;
@@ -77,13 +81,22 @@ function parseDesc(d) {
 function parseAct(cl) {
   cl = cl.trim(); let m;
   if ((m = cl.match(/^(?:it|they|this Character) gets? ([+-]\d+) Inspiration until the end of (this Contact|turn)$/i))) return {a: /Contact/i.test(m[2]) ? "cmod" : "mod", n: +m[1]};
-  if ((m = cl.match(/^put (\d+) Treat on (?:it|them)$/i))) return {a: "tok", k: "Treat"};
-  if ((m = cl.match(/^put (\d+) 「([^」]+)」(?: or 「[^」]+」)? on (?:it|them)$/i))) return {a: "tok", k: m[2]};
+  if ((m = cl.match(/^put (\d+) Treat on (?:it|them|each of them)(?: separately)?$/i))) return {a: "tok", k: "Treat"};
+  if ((m = cl.match(/^put (\d+) 「([^」]+)」(?: or 「[^」]+」)? on (?:it|them|each of them)(?: separately)?$/i))) return {a: "tok", k: m[2]};
+  if (/^Remove the Treat on (?:it|them|this Character)$/i.test(cl)) return {a: "untreat"};
+  if (/^(?:choose 1 Present on (?:it|that Character|this Character), )?Unwrap it$/i.test(cl)) return {a: "unwrap"};
+  if ((m = cl.match(/^then if (?:that|this) Character has Inspiration (\d+) or more, draw (\d+) cards?$/i))) return {a: "ifinsp", n: +m[1], ops: [{t: "draw", n: +m[2]}]};
+  if ((m = cl.match(/^(?:it|they) gets? ([+-]\d+) Inspiration until the end of turn, if it has Moved or Switched Positions in this turn, it gets ([+-]\d+) Inspiration instead$/i))) return {a: "modmoved", n: +m[1], alt: +m[2]};
+  if (/^(?:they|these \d Characters) Switch Positions$/i.test(cl)) return {a: "swap2"};
+  if (/^draw cards equal to the Cost of Force of Harmony of that Item$/i.test(cl)) return {a: "drawcost"};
+  if (/^move (?:it|them) to the bottom of Rival's Scene Deck$/i.test(cl)) return {a: "sbottom"};
+  if (/^Rival adds (\d+) Scenes?$/i.test(cl)) return {a: "rivalscene"};
+  if (/^Rival can ?not use its 「Inspo Boost」 until the end of turn$/i.test(cl)) return {a: "noboost"};
   if (/^add (?:it|them) to (?:your )?Hand$/i.test(cl)) return {a: "hand"};
   if (/^move (?:it|them) to (?:the |your )?Adventure Area$/i.test(cl)) return {a: "adv"};
   if (/^move (?:it|them) to (?:the |your )?Retirement Area$/i.test(cl)) return {a: "retire"};
   if ((m = cl.match(new RegExp("^(?:it|they) gets? ([+-]\\d+) Inspiration for each (.+?) in your " + ZONES_RE + " until the end of turn$", "i")))) return {a: "modeach", n: +m[1], what: parseDesc(m[2]), zone: zoneOf(m[3])};
-  if (/^move (?:it|them) to an empty Slot in your Adventure Area$/i.test(cl)) return {a: "moveempty"};
+  if (/^move (?:it|them) to (?:an|1) empty Slot in your Adventure Area$/i.test(cl)) return {a: "moveempty"};
   if (/^move (?:it|them) to (?:the |your )?Story Area$/i.test(cl)) return {a: "plan"};
   if (/^(?:it|they) becomes? (?:the |a )?Plans?$/i.test(cl)) return {a: "none"};
   if (/^(?:it|they) won'?t Retire in Contact until the end of turn$/i.test(cl)) return {a: "prot"};
@@ -93,6 +106,17 @@ function parseAct(cl) {
   if (/^turn (?:it|them) (?:face-)?down$/i.test(cl)) return {a: "facedown"};
   if (/^(?:move|put) (?:it|them) (?:on|to) the bottom of (?:the |your )?Deck$/i.test(cl)) return {a: "bottom"};
   return null;
+}
+/* "it gets +2 Inspiration until the end of turn, then if ..., draw 2 cards": split on commas, longest clause that parses first. */
+function actsOf(str) {
+  const cls = str.split(/,\s*(?:and\s+)?/), acts = [];
+  for (let i = 0; i < cls.length;) {
+    let a = null, j;
+    for (j = cls.length; j > i; j--) { a = parseAct(cls.slice(i, j).join(", ")); if (a) break; }
+    if (!a) return null;
+    acts.push(a); i = j;
+  }
+  return acts;
 }
 function parseSentence(s) {
   s = s.trim().replace(/[.。]$/, "").replace(/^「[^」]*」\s*/, "").replace(/^When promoted to this stage,\s*/i, "");
@@ -110,51 +134,184 @@ function parseSentence(s) {
   if ((m = s.match(/^(?:then )?draw (\d+) (?:more )?cards? for each (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area|Hand|Story Area)$/i))) return [{t: "draweach", n: +m[1], other: !!m[2], what: parseDesc(m[3]), zone: zoneOf(m[4])}];
   if ((m = s.match(/^add (\d+) (face-up |face-down )?Scenes?(,\s*tap (?:it|them))?$/i))) return [{t: "addscene", n: +m[1], down: /down/i.test(m[2] || ""), tapped: !!m[3]}];
   if ((m = s.match(/^(All|Each|Other) (.+?) in (your|Rival's) Adventure Area gets? ([+-]\d+) Inspiration until the end of turn$/i))) return [{t: "massmod", other: /other/i.test(m[1]), what: parseDesc(m[2]), n: +m[4], side: m[3].toLowerCase() === "your" ? "self" : "rival"}];
-  if ((m = s.match(/^Put (\d+) (?:Treat|「([^」]+)」) on each (.+?) in your Adventure Area$/i))) return [{t: "masstok", k: m[2] || "Treat", what: parseDesc(m[3])}];
+  if ((m = s.match(/^Put (\d+) (?:Treat|「([^」]+)」) on each (.+?) in (your|your and your Rival's) Adventure Areas?$/i))) return [{t: "masstok", k: m[2] || "Treat", what: parseDesc(m[3]), both: /Rival/i.test(m[4])}];
   if (/^Only use when/i.test(s) || /^Only adorn/i.test(s) || /^\(.*\)$/.test(s)) return [];
-  if ((m = s.match(/^If there (?:is any|are (\d+) or more) (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area|Hand|Story Area),\s*(.+)$/i))) {
-    const inner = parseSentence(m[5]); if (!inner) return null;
-    return [{t: "if", n: +(m[1] || 1), other: !!m[2], what: parseDesc(m[3]), zone: zoneOf(m[4]), ops: inner}];
+  s = s.replace(/^then\s+/i, "").replace(/^you (?:can|may) /i, "");
+  if (/^Until the end of turn, when Rival's Plan is Removed, add it to Hand instead of triggering Pre-plan effect$/i.test(s)) return [{t: "flag", k: "nopre"}];
+  if ((m = s.match(/^Until the end of turn, ((?:each time|when(?:ever)?) [^,]+),\s*(.+)$/i))) { const tr = parseTrig(m[1]), ops = parseSentence(m[2]); return tr && ops ? [{t: "tmptrig", trig: Object.assign(tr, {ops})}] : null; }
+  if ((m = s.match(/^Put (\d+) Treat on your (.+?) in this Contact$/i))) return [{t: "boosttok", k: "Treat", what: parseDesc(m[2])}];
+  if ((m = s.match(/^put (\d+) (?:Treat|「([^」]+)」) on it$/i))) return [{t: "subjtok", k: m[2] || "Treat"}];
+  if (/^untap this Character$/i.test(s)) return [{t: "selfuntap"}];
+  if (/^Adorn 1 Character in your Adventure Area with this Item$/i.test(s)) return [{t: "pick", who: "self", zone: "adv", n: 1, what: {kw: []}, acts: [{a: "adornthis"}], must: true, label: "Choose a Character to adorn with this Item"}];
+  if ((m = s.match(/^Rival can draw (\d+) cards?, if Rival does so, you draw (\d+) more cards?$/i))) return [{t: "rivaloffer", n: +m[1], k: +m[2]}];
+  if ((m = s.match(/^Character that has had this Present gains a Tap ability until the end of turn: «(.+)»$/i))) { const ops = parseSentence(m[1]); return ops ? [{t: "granttap", ops}] : null; }
+  if ((m = s.match(/^Reveal the top (\d+) cards? of your Scene Deck, choose (\d+) Scenes? from them, add (?:it|them) to (?:the |your )?Scene Area face-up(, tap (?:it|them))?, move the rest to the bottom of the Scene Deck$/i)))
+    return [{t: "reveal", deck: "sdeck", n: +m[1], k: +m[2], what: {kw: []}, to: "scene", tapped: !!m[3], rest: "bottom"}];
+  if ((m = s.match(/^Reveal the top (\d+) cards? of your Deck, choose 1 (Item|Character|Event) and 1 (Item|Character|Event) from them, add them to Hand, move the rest to the top of the Deck(?: in any order)?$/i)))
+    return [{t: "reveal", n: +m[1], k: 2, what: {kw: []}, types: [m[2].toLowerCase(), m[3].toLowerCase()], to: "hand", rest: "top"}];
+  if (/^Move the Present on this Character to 1 Character in your Adventure Area$/i.test(s)) return [{t: "passpresent"}];
+  // "Choose 1 Event and 1 Item in your Retirement Area, add them to Hand": two separate choices with the same effect.
+  if ((m = s.match(new RegExp("^choose (\\d+) ([^,]+?) and (\\d+) ([^,]+?) in (your|Rival's) " + ZONES_RE + ", (.+)$", "i")))) {
+    const rest = m[7].replace(/\bthey get\b/gi, "it gets").replace(/\bthem\b/gi, "it");
+    const a1 = parseSentence(`Choose ${m[1]} ${m[2]} in ${m[5]} ${m[6]}, ${rest}`), a2 = parseSentence(`Choose ${m[3]} ${m[4]} in ${m[5]} ${m[6]}, ${rest}`);
+    if (a1 && a2) return a1.concat(a2);
   }
-  const parts = s.split(/,\s*(?=(?:draw|discard|add \d|then)\b)/i);
+  if ((m = s.match(/^Rival reveals 1 card from Hand, you can discard 1 card that shares the same type with that card, if you do so, (.+)$/i))) {
+    const ops = parseSentence(m[1]); if (!ops) return null;
+    return [{t: "rivalreveal"}, {t: "pick", who: "self", zone: "hand", n: 1, upto: true, what: {kw: []}, acts: [{a: "discard"}], label: "You may discard 1 card of the same type", paid: true, sametype: true}, {t: "ifpaid", ops}];
+  }
+  if ((m = s.match(/^Move the (.+?) adorned with this Character to (?:the )?Retirement Area, (.+)$/i))) { const ops = parseSentence(m[2]); return ops ? [{t: "selfitemrest", what: parseDesc(m[1]), ops}] : null; }
+  if ((m = s.match(/^(?:it|this Character|Character that has had this Present) gets ([+-]\d+) Inspiration until the end of turn$/i))) return [{t: "selfmod", n: +m[1]}];
+  if ((m = s.match(new RegExp("^This Character gets ([+-]\\d+) Inspiration for each (other )?(.+?) in your " + ZONES_RE + " until the end of turn$", "i")))) return [{t: "selfmodeach", n: +m[1], other: !!m[2], what: parseDesc(m[3]), zone: zoneOf(m[4])}];
+  if ((m = s.match(/^Move the top (\d+) cards? of your Deck to (?:the )?Retirement Area$/i))) return [{t: "mill", n: +m[1]}];
+  if ((m = s.match(/^Move (\d+) (?:cards? from (?:your )?)?Hand to the bottom of your Deck$/i))) return [{t: "pick", who: "self", zone: "hand", n: +m[1], what: {kw: []}, acts: [{a: "bottom"}], must: true, label: "Choose a card in your hand to put on the bottom of your deck"}];
+  if ((m = s.match(/^Choose (\d+) (?:cards? from )?Rival's Hand randomly, move (?:it|them) to (?:the )?Retirement Area$/i))) return [{t: "randdisc", n: +m[1]}];
+  if ((m = s.match(/^Retire all (.+?) in (your|Rival's) Adventure Area$/i))) return [{t: "massretire", what: parseDesc(m[1]), side: m[2].toLowerCase() === "your" ? "self" : "rival"}];
+  if (/^Draw cards until you have as many cards in Hand as Rival$/i.test(s)) return [{t: "drawto"}];
+  if (/^Discard all cards in your Hand$/i.test(s)) return [{t: "discardall"}];
+  if ((m = s.match(/^Discard up to (\d+) cards?, draw 1 card for each card discarded$/i))) return [{t: "pick", who: "self", zone: "hand", n: +m[1], upto: true, what: {kw: []}, acts: [{a: "discard"}], label: `Discard up to ${m[1]} cards`, paid: true}, {t: "drawpaid"}];
+  if (/^(?:Reveal|Look at) the top card of (?:the|your) Deck, (?:put|move) it (?:at|to) the top or the bottom of (?:the|your) Deck$/i.test(s)) return [{t: "topbot", deck: "main", reveal: /^Reveal/i.test(s)}];
+  if (/^Look at the top card of your Scene Deck, move it to the top or the bottom of the Scene Deck$/i.test(s)) return [{t: "topbot", deck: "sdeck"}];
+  if ((m = s.match(/^Reveal the top card of (?:the|your) Deck, if it is (.+?), (.+)$/i))) { const ops = parseSentence(m[2]); return ops ? [{t: "revealif", what: parseDesc(m[1]), ops}] : null; }
+  if ((m = s.match(/^discard (\d+) (.+?), if you do so, (.+)$/i))) {
+    const ops = parseSentence(m[3]); if (!ops) return null;
+    const what = /^cards?$/i.test(m[2]) ? {kw: []} : parseDesc(m[2]);
+    return [{t: "pick", who: "self", zone: "hand", n: +m[1], what, acts: [{a: "discard"}], label: `You may discard ${m[1]} ${m[2]} for: ${m[3]}`, paid: true}, {t: "ifpaid", ops}];
+  }
+  if ((m = s.match(/^If the discarded card is (.+?), (.+)$/i))) { const ops = parseSentence(m[2]); return ops ? [{t: "iflastdisc", what: parseDesc(m[1]), ops}] : null; }
+  if ((m = s.match(/^If the Pre-plan is (.+?), (.+)$/i))) { const ops = parseSentence(m[2]); return ops ? [{t: "ifinfo", what: parseDesc(m[1]), ops}] : null; }
+  if ((m = s.match(/^choose 1 Present on (that|this) Character, Unwrap it$/i))) return [{t: "unwrapone", ref: m[1].toLowerCase() === "that" ? "last" : "self"}];
+  if ((m = s.match(/^This Character Switches Positions with 1 (other )?(.*?)\s*in your Adventure Area(?:, these 2 Characters get ([+-]\d+) Inspiration until the end of turn)?$/i)))
+    return [{t: "pick", who: "self", zone: "adv", n: 1, other: true, what: parseDesc(m[2]), acts: [{a: "swapself", n: +(m[3] || 0)}], label: "Choose a Character to switch positions with"}];
+  if (/^Move this Character to an empty Slot in your Adventure Area$/i.test(s) || /^Move the Character that has had this Present to an empty Slot in your Adventure Area$/i.test(s)) return [{t: "selfmove"}];
+  if (/^Move this Character to (?:the )?Story Area, it becomes the Plan$/i.test(s)) return [{t: "selfplan"}];
+  if (/^Characters in your and your Rival's Adventure Areas won'?t Retire in Contact this turn$/i.test(s)) return [{t: "protall"}];
+  if ((m = s.match(/^If there (is any|is no|are (\d+) or more) (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area|Hand|Story Area),\s*(.+?)(?: instead)?$/i))) {
+    const inner = parseSentence(m[6]); if (!inner) return null;
+    return [{t: "if", none: /is no/i.test(m[1]), n: +(m[2] || 1), other: !!m[3], what: parseDesc(m[4]), zone: zoneOf(m[5]), ops: inner}];
+  }
+  const parts = s.split(/(?<!if you do so),\s*(?=(?:draw|discard|add \d|then|choose \d|this Character (?:gets|Switches)|each Character|other Characters|Rival can draw)\b)/i);
   if (parts.length > 1) { const all = parts.map(p => parseSentence(p)); if (all.every(Boolean)) return all.flat(); }
   if ((m = s.match(/^(?:then )?Draw (\d+) cards?$/i))) return [{t: "draw", n: +m[1]}];
   if ((m = s.match(/^(?:then )?discard (\d+) cards?(?: from (?:your )?Hand)?$/i))) return [{t: "pick", who: "self", zone: "hand", n: +m[1], what: {kw: []}, acts: [{a: "discard"}], must: true, label: `Discard ${m[1]} card${+m[1] > 1 ? "s" : ""}`}];
   if ((m = s.match(/^add (\d+) Scenes?$/i))) return [{t: "addscene", n: +m[1]}];
   if ((m = s.match(/^This Character gets ([+-]\d+) Inspiration until the end of turn$/i))) return [{t: "selfmod", n: +m[1]}];
   if ((m = s.match(/^(All|Other) (.+?) in your Adventure Area get ([+-]\d+) Inspiration until the end of turn$/i))) return [{t: "massmod", other: /other/i.test(m[1]), what: parseDesc(m[2]), n: +m[3]}];
-  if ((m = s.match(/^Reveal the top (\d+) cards? of (?:the|your) Deck, choose (\d+) (.+?) from them, add (?:it|them) to Hand, (?:and )?move the rest to (?:the )?(Retirement Area|bottom of (?:the|your) Deck)$/i)))
-    return [{t: "reveal", n: +m[1], k: +m[2], what: parseDesc(m[3]), rest: /Retire/i.test(m[4]) ? "rest" : "bottom"}];
+  if ((m = s.match(/^Reveal the top (\d+) cards? of (?:the|your) Deck, choose (\d+) (.+?) from them, (add (?:it|them) to Hand|move (?:it|them) to (?:the )?Adventure Area)(?:, (?:and )?move the rest to (?:the )?(Retirement Area|bottom of (?:the|your) Deck))?$/i)))
+    return [{t: "reveal", n: +m[1], k: +m[2], what: /^(?:\d+ )?cards?$/i.test(m[3]) ? {kw: []} : parseDesc(m[3]), to: /Adventure/i.test(m[4]) ? "adv" : "hand", rest: !m[5] ? "top" : /Retire/i.test(m[5]) ? "rest" : "bottom"}];
   if ((m = s.match(/^Your (.+?) gets ([+-]\d+) Inspiration until the end of this Contact$/i))) return [{t: "boost", what: parseDesc(m[1]), n: +m[2]}];
   if ((m = s.match(/^Choose (\d+) Plans? in (your|Rival's) Story Area, Look at (?:it|them)$/i))) return [{t: "lookplan", side: m[2].toLowerCase() === "your" ? "self" : "rival", n: +m[1]}];
   if ((m = s.match(/^Look at each Plan in (your|Rival's) Story Area(?:, then return them in (?:original|any) order)?$/i))) return [{t: "lookplan", side: m[1].toLowerCase() === "your" ? "self" : "rival", n: 4}];
   if ((m = s.match(/^Choose (\d+) Plans? in Rival's Story Area, Remove (?:it|them)$/i))) return [{t: "removeplan", n: +m[1]}];
-  if ((m = s.match(/^Choose (\d+) (other )?(.*?)\s*in (your|Rival's) (Adventure Area|Retirement Area|Scene Area|Hand)(\s+to Retire)?(?:,\s*(.+))?$/i))) {
+  // Scenes on both sides: "in each Scene Area" / "in your and your Rival's Scene Areas separately" = one on each side.
+  if ((m = s.match(/^Choose (\d+) (.*?)\s*in (?:each Scene Area|your and your Rival's Scene Areas(?: separately)?),\s*(.+)$/i))) {
+    const acts = actsOf(m[3]); if (!acts) return null;
+    const n = /separately/i.test(s) && +m[1] > 1 ? Math.ceil(+m[1] / 2) : +m[1];
+    return ["self", "rival"].map(who => ({t: "pick", who, zone: "scene", n, what: parseDesc(m[2]), acts, must: true, label: `${s} (${who === "self" ? "your side" : "rival's side"})`}));
+  }
+  if ((m = s.match(/^Choose (\d+) (face-up |face-down )?Scenes?,\s*(.+)$/i))) {
+    const acts = actsOf(m[3]); if (!acts) return null;
+    return [{t: "pick", who: "both", zone: "scene", n: +m[1], what: parseDesc(m[2] || ""), acts, label: s}];
+  }
+  if ((m = s.match(/^Choose (up to )?(\d+) (other )?(.*?)\s*in (your|Rival's) (Adventure Area|Retirement Area|Scene Area|Hand)(\s+to Retire)?(?:,\s*(.+))?$/i))) {
     const acts = [];
-    if (m[6]) acts.push({a: "retire"});
-    if (m[7]) for (const cl of m[7].split(/,\s*(?:and\s+)?/)) { const a = parseAct(cl); if (!a) return null; acts.push(a); }
+    if (m[7]) acts.push({a: "retire"});
+    if (m[8]) { const more = actsOf(m[8]); if (!more) return null; acts.push(...more); }
     if (!acts.length) return null;
-    return [{t: "pick", who: m[4].toLowerCase() === "your" ? "self" : "rival", zone: zoneOf(m[5]), n: +m[1], other: !!m[2], what: parseDesc(m[3]), acts, label: s}];
+    return [{t: "pick", who: m[5].toLowerCase() === "your" ? "self" : "rival", zone: zoneOf(m[6]), n: +m[2], upto: !!m[1], other: !!m[3], what: parseDesc(m[4]), acts, label: s}];
   }
   return null;
 }
+const turnOf = t => t ? (t.toLowerCase() === "your" ? "mine" : "theirs") : null;
+const sideOf = t => /and your Rival/i.test(t) ? "both" : /Rival/i.test(t) ? "rival" : "self";
+/* Conditions written as "While ...," / "If ...," in front of a lasting effect. */
+function parseCond(s) {
+  let m;
+  if (/^this Character has a Treat$/i.test(s)) return {k: "treat"};
+  if (/^this Character is [Aa]dorned with (?:an )?Item$/i.test(s)) return {k: "adorned"};
+  if ((m = s.match(/^in (your|Rival's) turn$/i))) return {k: "turn", turn: turnOf(m[1])};
+  if ((m = s.match(new RegExp("^there (is any|is no|are (\\d+)(?: or more)?) (other )?(.+?) in (your|Rival's) " + ZONES_RE + "$", "i"))))
+    return {k: "count", none: /is no/i.test(m[1]), n: +(m[2] || 1), other: !!m[3], what: parseDesc(m[4]), side: sideOf(m[5]), zone: zoneOf(m[6])};
+  if (/^Rival has more Plans than you in (?:the )?Story Area$/i.test(s)) return {k: "moreplans"};
+  if (/^you have no more face-down Scenes than face-up Scenes in your Scene Area$/i.test(s)) return {k: "scenebal"};
+  if (/^any face-down Scene in your Scene Area is turned up in this turn$/i.test(s)) return {k: "upturn"};
+  return null;
+}
+/* Trigger clauses: "When a Treat is put on this Character", "Each time you discard a card", ... */
+function parseTrig(s) {
+  s = s.trim(); let m;
+  const T = (ev, who, extra) => Object.assign({ev, who}, extra || {});
+  if (/^When a Treat is put on this Character$/i.test(s)) return T("treatput", "self");
+  if (/^When a Treat on this Character is Removed$/i.test(s)) return T("treatremove", "self");
+  if (/^(?:Each time|When(?:ever)?) you discard a card$/i.test(s)) return T("discard", "mine");
+  if (/^(?:Each time|When(?:ever)?) Rival discards a card$/i.test(s)) return T("discard", "rival");
+  if (/^When this Character Intervenes the Plan$/i.test(s)) return T("intervene", "self");
+  if ((m = s.match(/^When this Character Moves or Switches Positions in (?:your )?Adventure Area( the first time in each turn)?$/i))) return T("move", "self", {once: !!m[1]});
+  if (/^When (?:a|your) Character Moves or Switches Positions in your Adventure Area$/i.test(s)) return T("move", "mine");
+  if (/^When you trigger Pre-plan effect$/i.test(s)) return T("preplan", "mine");
+  if (/^When your Plan is Removed$/i.test(s)) return T("planremoved", "mine");
+  if ((m = s.match(/^(?:When|Each time) an? (.+?) in your Adventure Area Retires in Contact$/i))) return T("retirecontact", "mine", {what: parseDesc(m[1])});
+  if (/^(?:When|Each time) Rival's Character Retires in Contact$/i.test(s)) return T("retirecontact", "rival");
+  if (/^(?:When|Each time) a Character Retires in Contact$/i.test(s)) return T("retirecontact", "any");
+  if (/^When adorned Character Retires in Contact$/i.test(s)) return T("retirecontact", "adorned");
+  if (/^When you use an Event$/i.test(s)) return T("event", "mine");
+  if (/^When you Adorn a Character with an Item from Hand$/i.test(s)) return T("adorn", "mine");
+  if (/^When you Adorn this Character with an Item played from Hand$/i.test(s)) return T("adorn", "self");
+  if (/^When a Character played from your Hand enters Adventure Area$/i.test(s)) return T("enter", "mine");
+  if (/^Each time 1 Present in your Adventure Area is Unwrapped$/i.test(s)) return T("unwrap", "mine");
+  if (/^When the Present on this Character is Unwrapped$/i.test(s)) return T("unwrap", "self");
+  if ((m = s.match(/^When the Present on your (.+?) is Unwrapped$/i))) return T("unwrap", "mine", {what: parseDesc(m[1])});
+  if (/^At the end of your turn$/i.test(s)) return T("endturn", "mine");
+  if (/^When you untap Scene in your Scene Area by your effect$/i.test(s)) return T("untapscene", "mine");
+  if (/^When Character in Rival's Adventure Area has its Inspiration reduced$/i.test(s)) return T("reduced", "rival");
+  if (/^When an Adorning Item in your Adventure Area is moved to Retirement Area$/i.test(s)) return T("itemrest", "mine");
+  if (/^Each time you add an Event to Hand from Retirement Area$/i.test(s)) return T("eventback", "mine");
+  if (/^When this Present is Unwrapped$/i.test(s)) return T("present", "self");
+  return null;
+}
+/* A lasting effect. May return an array (two effects in one sentence). */
 function parsePassive(s) {
   s = s.trim().replace(/[.。]$/, "").replace(/^「[^」]*」\s*/, ""); let m;
-  if ((m = s.match(/^This Character gets ([+-]\d+) Inspiration for each (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area)$/i))) return {p: "each", amt: +m[1], other: !!m[2], what: parseDesc(m[3]), zone: zoneOf(m[4])};
-  const turnOf = t => t ? (t.toLowerCase() === "your" ? "mine" : "theirs") : null;
-  if ((m = s.match(/^While there (is any|is no|are (\d+)(?: or more)?) (other )?(.+?) in (your|Rival's) (Adventure Area|Retirement Area|Scene Area|Hand|Story Area), this Character gets ([+-]\d+) (Inspiration|Cost of Force of Harmony)(?: when played from Hand)?(?: in (your|Rival's) turn)?$/i)))
-    return {p: "while", none: /is no/i.test(m[1]), n: +(m[2] || 1), other: !!m[3], what: parseDesc(m[4]), side: m[5].toLowerCase() === "your" ? "self" : "rival", zone: zoneOf(m[6]), amt: +m[7], stat: /Cost/i.test(m[8]) ? "cost" : "insp", turn: turnOf(m[9])};
-  if ((m = s.match(/^(Other|All|Each) (.+?) in your Adventure Area gets? ([+-]\d+) Inspiration(?: in (your|Rival's) turn)?$/i))) return {p: "aura", other: /other/i.test(m[1]), what: parseDesc(m[2]), amt: +m[3], turn: turnOf(m[4]), self: !/other/i.test(m[1])};
-  if ((m = s.match(/^While this Character has a Treat, it gets ([+-]\d+) Inspiration$/i))) return {p: "treatself", amt: +m[1]};
-  if ((m = s.match(/^While this Character is [Aa]dorned with (?:an )?Item, it gets ([+-]\d+) Inspiration$/i))) return {p: "adornedself", amt: +m[1]};
-  if ((m = s.match(new RegExp("^While there is any (.+?) in your " + ZONES_RE + ", adorned Character gets ([+-]\\d+) Inspiration$", "i")))) return {p: "adorn", amt: +m[3], cond: {what: parseDesc(m[1]), zone: zoneOf(m[2])}};
-  if ((m = s.match(/^Adorned Character with Cost of Force of Harmony (\d+) or (less|more) gets ([+-]\d+) Inspiration$/i))) return {p: "adorn", amt: +m[3], cost: {lim: +m[1], dir: m[2].toLowerCase()}};
-  if ((m = s.match(/^(?:While in (your|Rival's) turn,\s*)?[Aa]dorned Character gets ([+-]\d+) Inspiration(?: in (your|Rival's) turn)?$/i))) return {p: "adorn", amt: +m[2], turn: turnOf(m[1] || m[3])};
-  if ((m = s.match(/^This Character gets ([+-]\d+) Cost of Force of Harmony when played from Hand for each (.+?) in your Adventure Area$/i))) return {p: "costeach", amt: +m[1], what: parseDesc(m[2])};
-  if ((m = s.match(/^This Character gets ([+-]\d+) Inspiration(?: in (your|Rival's) turn)?$/i))) return {p: "flat", amt: +m[1], turn: m[2] ? (m[2].toLowerCase() === "your" ? "mine" : "theirs") : null};
-  if (/When adorned Character Retires in Contact, move this Item to Retirement Area instead/i.test(s)) return {p: "itemsave"};
+  if (!s || /^\(.*\)$/s.test(s) || /^At the beginning of each turn, you can Unwrap this Present$/i.test(s) || /^Only 1 Treat can be placed on each Character$/i.test(s)) return {p: "note"};
+  if (/^Only use when this Character is Adorned with an Item$/i.test(s)) return {p: "onlyuse", adorned: true};
+  if (/^Only use when there is any empty Slot in your Adventure Area$/i.test(s)) return {p: "onlyuse", empty: true};
   if ((m = s.match(/^Only adorn (.+)$/i))) return {p: "onlyadorn", what: parseDesc(m[1])};
-  if ((m = s.match(/^Only use when there (?:is any|are (\d+) or more) (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area|Hand)$/i))) return {p: "onlyuse", n: +(m[1] || 1), what: parseDesc(m[3]), zone: zoneOf(m[4])};
+  if ((m = s.match(/^Only use when there (?:is any|are any|are (\d+) or more|are (\d+)) (other )?(.+?) in (your|Rival's) (Adventure Area|Retirement Area|Scene Area|Hand)$/i)))
+    return {p: "onlyuse", n: +(m[1] || m[2] || 1), other: !!m[3], what: parseDesc(m[4]), side: /Rival/i.test(m[5]) ? "rival" : "self", zone: zoneOf(m[6])};
+  if ((m = s.match(/^Only use when there is no (other )?(.+?) in your (Adventure Area|Retirement Area|Scene Area|Hand)$/i))) return {p: "onlyuse", none: true, other: !!m[1], what: parseDesc(m[2]), zone: zoneOf(m[3])};
+  if ((m = s.match(/^Only use when there are (.+?) in your Adventure Area at the same time$/i))) return {p: "onlyuse", all: [...m[1].matchAll(/「([^」]+)」/g)].map(x => parseDesc(`「${x[1]}」`)), zone: "adv"};
+  if (/^Only use when Rival has more Plans than you in Story Area$/i.test(s)) return {p: "onlyuse", cmp: "plan"};
+  if (/^Only use when cards in your Hand are less than the cards in Rival's Hand$/i.test(s)) return {p: "onlyuse", cmp: "hand"};
+  if (/^Only use when the number of Characters in your Adventure Area is less than the number of Characters in Rival's Adventure Area$/i.test(s)) return {p: "onlyuse", cmp: "adv"};
+  // Item replacements: "If/When Adorned Character (would) Retire(s), move this Item to Retirement Area(, ...) instead"
+  if ((m = s.match(/^(?:If|When) [Aa]dorned Character (?:would )?Retires?( in Contact)?, move this Item to (?:your )?Retirement Area(?:(?:,| and) (.+?))? instead$/i))) {
+    const ops = m[2] ? parseSentence(m[2]) : []; return ops ? {p: "itemsave", contact: !!m[1], ops} : null;
+  }
+  if (/^If other Character in your Adventure Area would Retire in Contact, move that Character to your Hand instead$/i.test(s)) return {p: "savehand"};
+  // Lead-in conditions
+  let cond = null, turn = null;
+  if ((m = s.match(/^(?:While|If) (.+?),\s*(.+)$/i))) { const c = parseCond(m[1]); if (c) { if (c.k === "turn") turn = c.turn; else cond = c; s = m[2]; } }
+  if ((m = s.match(/^(.+?) in (your|Rival's) turn$/i)) && !turn) { turn = turnOf(m[2]); s = m[1]; }
+  let cond2 = null;
+  if ((m = s.match(/^(.+?) while Adorned with an Item$/i))) { if (cond) cond2 = {k: "adorned"}; else cond = {k: "adorned"}; s = m[1]; }
+  const W = o => Object.assign(o, cond ? {cond} : {}, cond2 ? {cond2} : {}, turn ? {turn} : {});
+  if ((m = s.match(new RegExp("^This Character gets ([+-]\\d+) Inspiration for each (other )?(.+?) in (your and your Rival's|your|Rival's) (Adventure Areas?|Retirement Area|Scene Area|Hand|Story Area)$", "i"))))
+    return W({p: "each", amt: +m[1], other: !!m[2], what: parseDesc(m[3]), side: sideOf(m[4]), zone: zoneOf(m[5])});
+  if ((m = s.match(/^This (?:Character|Item) gets ([+-]\d+) Cost of Force of Harmony when played from Hand for each (.+?) in (your and your Rival's|your|Rival's) (Adventure Areas?|Story Area)$/i)))
+    return W({p: "costeach", amt: +m[1], what: parseDesc(m[2]), side: sideOf(m[3]), zone: zoneOf(m[4])});
+  if ((m = s.match(/^(?:this Character|it) gets ([+-]\d+) Cost of Force of Harmony(?: when played from Hand)?$/i))) return W({p: "cost", amt: +m[1]});
+  if ((m = s.match(/^(?:This Character|it) gets ([+-]\d+) Inspiration$/i))) return W({p: "flat", amt: +m[1]});
+  if (/^this Character won'?t Retire in Contact$/i.test(s)) return W({p: "prot", how: "contact"});
+  if (/^this Character won'?t Retire by effects of Events$/i.test(s)) return W({p: "prot", how: "event"});
+  if ((m = s.match(/^(Other|All|Each)?\s*(.+?) in (your and your Rival's|your|Rival's) Adventure Areas? gets? ([+-]\d+) Inspiration$/i)) && !/^Adorned Character/i.test(m[2]))
+    return W({p: "aura", other: /other/i.test(m[1] || ""), self: !/other/i.test(m[1] || ""), what: parseDesc(m[2]), amt: +m[4], side: sideOf(m[3])});
+  if ((m = s.match(/^Adorned Character with Cost of Force of Harmony (\d+) or (less|more) gets ([+-]\d+) Inspiration$/i))) return W({p: "adorn", amt: +m[3], cost: {lim: +m[1], dir: m[2].toLowerCase()}});
+  if ((m = s.match(/^Adorned Character gets ([+-]\d+) Inspiration, and gets (\d+) more Inspiration for each (.+?) in (your and your Rival's|your|Rival's) (Adventure Areas?|Retirement Area)$/i)))
+    return [W({p: "adorn", amt: +m[1]}), W({p: "adorneach", amt: +m[2], what: parseDesc(m[3]), side: sideOf(m[4]), zone: zoneOf(m[5])})];
+  if ((m = s.match(/^Adorned Character gets ([+-]\d+) Inspiration for each (.+?) in (your and your Rival's|your|Rival's) (Adventure Areas?|Retirement Area)$/i)))
+    return W({p: "adorneach", amt: +m[1], what: parseDesc(m[2]), side: sideOf(m[3]), zone: zoneOf(m[4])});
+  if ((m = s.match(/^[Aa]dorned Character gets ([+-]\d+) Inspiration$/i))) return W({p: "adorn", amt: +m[1]});
+  if ((m = s.match(/^Characters next to adorned Character get ([+-]\d+) Inspiration$/i))) return W({p: "adjacent", amt: +m[1]});
   return null;
 }
 const PARSED = new Map();
@@ -164,6 +321,9 @@ function parse(id) {
   const cc = C[k] || C[id] || {}; let t = txt(cc) || "";
   if (/art card\)$/.test(t)) t = "";
   const grants = [];
+  t = t.replace(/gains\s*["“]\[Adventure\]\[Tap\]\s*([^"”]+?)\.?["”]\s*until the end of turn/g, "gains a Tap ability until the end of turn: «$1»");
+  t = t.replace(/Adorned Character gets ([+-]\d+) Inspiration and gains/g, "Adorned Character gets $1 Inspiration. Adorned Character gains");
+  t = t.replace(/(\b(?:with|its|use|the) )\[([^\]]+)\]/gi, "$1「$2」");  // a keyword named inside a sentence, not an ability tag
   t = t.replace(/Adorned Character gains:?\s*["“]([^"”]+)["”]\.?/g, (m0, inner) => { grants.push(inner); return ""; });
   t = t.replace(/Adorned Character gains:\s*([\s\S]+)$/, (m0, inner) => { grants.push(inner); return ""; });
   const out = parseText(t, cc.type);
@@ -175,8 +335,9 @@ const TRIGGER_RE = /^(Appear|Farewell|Pre-plan|Adventure|Tap\b.*|Inspo Boost|Exp
 function parseText(t, type) {
   const c = {type};
   t = t.replace(/\[([^\]]+)\]/g, (m0, x) => TRIGGER_RE.test(x.trim()) ? m0 : "「" + x + "」");
-  const out = {appear: [], farewell: [], preplan: [], tap: [], act: [], explore: [], boost: [], story: [], event: [], passive: [], auto: 0, manual: 0};
+  const out = {appear: [], farewell: [], preplan: [], tap: [], act: [], dact: [], explore: [], boost: [], story: [], event: [], passive: [], trig: [], auto: 0, manual: 0};
   const add = (kind, body, extraOps) => {
+    body = body.replace(/^\s*,\s*/, "");
     const ops = extraOps ? extraOps.slice() : [];
     const menu = body.match(/^\s*Choose (\d+)\s*:\s*\n([\s\S]+)$/i);
     if (menu && kind !== "passive") {
@@ -191,11 +352,21 @@ function parseText(t, type) {
       out[kind].push(...ops);
       return;
     }
-    for (const sen of body.split(/(?<=[.。])\s+/)) {
+    let lastTrig = null;
+    for (const sen of body.split(/(?<=[.。][)"”]?)\s+/)) {
       if (!sen.trim()) continue;
-      if (kind === "passive") { const p = parsePassive(sen); if (p) { out.passive.push(p); out.auto++; } else if (sen.trim()) { out.passive.push({p: "manual", text: sen.trim()}); out.manual++; } continue; }
+      if (kind === "passive") {
+        const s2 = sen.trim().replace(/^「[^」]*」\s*/, "").replace(/[.。]$/, "").trim();
+        if (!s2) continue;
+        const tm = !/instead$/i.test(s2) && s2.match(/^((?:When|Each time|Whenever|At the end of your turn)[^,]*),\s*(.+)$/i), tr = tm && parseTrig(tm[1]);
+        if (tr) { const o2 = parseSentence(tm[2]); tr.ops = o2 || [{t: "manual", text: s2}]; out.trig.push(tr); lastTrig = tr; if (o2) out.auto++; else out.manual++; continue; }
+        const p = parsePassive(sen);
+        if (p) { out.passive.push(...[].concat(p)); out.auto++; lastTrig = null; continue; }
+        if (lastTrig) { const o2 = parseSentence(sen); if (o2) { lastTrig.ops.push(...o2); out.auto++; } else { lastTrig.ops.push({t: "manual", text: s2}); out.manual++; } continue; }
+        out.passive.push({p: "manual", text: sen.trim()}); out.manual++; continue;
+      }
       const pp = parsePassive(sen);
-      if (pp && (pp.p === "onlyuse" || pp.p === "onlyadorn")) { out.passive.push(pp); continue; }
+      if (pp && !Array.isArray(pp) && (pp.p === "onlyuse" || pp.p === "onlyadorn")) { out.passive.push(pp); continue; }
       const ops2 = parseSentence(sen);
       if (ops2) { ops.push(...ops2); if (ops2.length) out.auto++; } else { ops.push({t: "manual", text: sen.trim()}); out.manual++; }
     }
@@ -213,10 +384,12 @@ function parseText(t, type) {
     else if (has("Inspo Boost")) kind = "boost"; else if (has("Explore")) kind = "explore";
     else if (tapTag) kind = "tap";
     else if (T.some(x => /Remove the Treat on this Character/i.test(x))) kind = "act";
+    else if (T.some(x => /^Discard \d+ cards?$/i.test(x))) kind = "dact";
     else if (has("Adventure") || !T.length) kind = c.type === "story" ? "story" : c.type === "event" ? "event" : (c.type === "scene" ? "boost" : "passive");
     else kind = "manualtag";
     const pre = [];
-    if (tapTag && /discard (\d+) card/i.test(tapTag)) pre.push({t: "pick", who: "self", zone: "hand", n: +tapTag.match(/discard (\d+)/i)[1], what: {kw: []}, acts: [{a: "discard"}], must: true, label: "Discard a card to pay the cost"});
+    const discTag = T.find(x => /^(?:Tap\b.*)?Discard \d+ cards?$/i.test(x) || /^Tap\b.*discard \d+ card/i.test(x));
+    if (discTag) pre.push({t: "pick", who: "self", zone: "hand", n: +discTag.match(/discard (\d+)/i)[1], what: {kw: []}, acts: [{a: "discard"}], must: true, label: "Discard a card to pay the cost"});
     if (T.some(x => /Remove the Treat on this Character/i.test(x))) pre.push({t: "removetreat"});
     if (kind === "manualtag") { out.event.length || c.type !== "event" ? out.passive.push({p: "manual", text: tags.join("") + " " + body.trim()}) : null; out.manual++; return; }
     add(kind, body, pre);
@@ -241,6 +414,8 @@ function viewSeat() {
   if (SET.follow) {
     if (G.pick) return G.pick.owner;
     if (G.pay) return G.pay.seat;
+    if (boostSeat(G) != null) return boostSeat(G);
+    if (G.phase === "decide") return decideSeat(G);
     if (G.phase === "mulligan") return G.p[G.first].mull == null ? G.first : other(G.first);
     return G.active;
   }
@@ -249,11 +424,12 @@ function viewSeat() {
 const canAct = seat => !NET || NET.seat === seat;
 // Free-form tools (draw, search, move any card anywhere) skip the rules, so they're only offered in practice games,
 // with Sandbox tools turned on, or while a "Resolve by hand" prompt asks you to carry out an effect yourself.
-const freeOk = () => !!G && (G.goldfish || SET.sandbox || (G.pick && G.pick.kind === "manual" && canAct(G.pick.owner)));
+// Online, Sandbox tools stay off (both players would have to agree), so only "Resolve by hand" prompts open them.
+const freeOk = () => !!G && (G.goldfish || (SET.sandbox && !NET) || (G.pick && G.pick.kind === "manual" && canAct(G.pick.owner)));
 const FREE_MSG = "Moving cards by hand is for practice games, or when a card says Resolve by hand. Sandbox tools in the settings allow it any time.";
 // Hot-seat: both players share one screen, so a cover hides everything whenever the board turns to the other player.
 let SEEN = null;
-const covered = () => !!G && !NET && !G.goldfish && !G.tut && G.winner == null && SEEN !== viewSeat();
+const covered = () => !!G && !NET && !G.goldfish && !G.tut && G.winner == null && SEEN !== viewSeat() && !decideAnim(G) && !(G.phase === "decide" && G.decide.mode === "coin");
 const nameOf = seat => (G && G.p[seat] ? G.p[seat].name : "Player " + (seat + 1));
 function log(g, seat, msg) { g.log.push({s: seat, m: msg, t: Date.now()}); if (g.log.length > 250) g.log.splice(0, g.log.length - 250); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -275,8 +451,17 @@ function draw(g, seat, n) {
   }
 }
 function addScene(g, seat, faceDown) { const P = g.p[seat]; if (!P.sdeck.length) return false; const s = P.sdeck.pop(); s.t = false; s.f = !!faceDown; P.scenes.push(s); return true; }
-function setWinner(g, seat, why) { if (g.winner != null) return; g.winner = seat; g.phase = "over"; g.pick = null; g.pay = null; log(g, seat, `🏆 ${g.p[seat].name} wins: ${why}.`); }
+function setWinner(g, seat, why) {
+  if (g.winner != null) return; g.winner = seat; g.phase = "over"; g.pick = null; g.pay = null; log(g, seat, `🏆 ${g.p[seat].name} wins: ${why}.`);
+  const m = g.match; if (!m) return;
+  m.wins[seat]++;
+  const need = Math.ceil(m.bo / 2);
+  log(g, seat, m.wins[seat] >= need ? `${g.p[seat].name} wins the match ${m.wins[seat]}–${m.wins[other(seat)]}.` : `Match score: ${g.p[0].name} ${m.wins[0]}–${m.wins[1]} ${g.p[1].name}. ${g.p[other(seat)].name} goes first next game.`);
+}
+const matchOver = g => !g.match || Math.max(...g.match.wins) >= Math.ceil(g.match.bo / 2);
 const slotCard = s => s && CN(s.c.id);
+const isPresent = k => /Present$/i.test(k);
+function hasTok(slot, k) { if (!slot || !slot.tok) return false; return k === "Present" ? Object.keys(slot.tok).some(isPresent) : !!slot.tok[k]; }
 function matches(g, seat, card, d, slot) {
   if (!card) return false;
   const c = CN(card.id);
@@ -289,11 +474,13 @@ function matches(g, seat, card, d, slot) {
   if (d.costMin != null && (c.cost || 0) < d.costMin) return false;
   if (d.faceDown && !card.f) return false;
   if (d.faceUp && card.f) return false;
-  if (d.untapped && card.t) return false;
+  if (d.untapped && (slot ? slot.tapped : card.t)) return false;
+  if (d.tapped && !(slot ? slot.tapped : card.t)) return false;
   if (d.treat && !(slot && slot.tok && slot.tok.Treat)) return false;
   if (d.adorned && !(slot && slot.item)) return false;
-  if (d.tok && !(slot && slot.tok && slot.tok[d.tok])) return false;
-  if (d.notok && slot && slot.tok && slot.tok[d.notok]) return false;
+  if (d.tok && !hasTok(slot, d.tok)) return false;
+  if (d.notok && hasTok(slot, d.notok)) return false;
+  if (d.hasBoost && !parse(card.id).boost.length) return false;
   return true;
 }
 /* Pass the slot when a filter needs it; skip it for Inspiration filters inside passives to avoid loops. */
@@ -310,38 +497,57 @@ function countIn(g, seat, zone, d, exceptU) {
   if (zone === "plan") return P.plans.filter(Boolean).length;
   return 0;
 }
+/* side: "self" | "rival" | "both", relative to seat */
+function countSide(g, seat, side, zone, d, exceptU) {
+  if (side === "both") return countIn(g, seat, zone, d, exceptU) + countIn(g, other(seat), zone, d, exceptU);
+  return countIn(g, side === "rival" ? other(seat) : seat, zone, d, exceptU);
+}
 const passivesOf = slot => parse(slot.c.id).passive.concat(slot.item && parse(slot.item.id).grant ? parse(slot.item.id).grant.passive : []);
 function turnOk(g, seat, t) { return !t || (t === "mine" ? g.active === seat : g.active !== seat); }
+/* Is a passive's lead-in condition met? seat = the card's owner, slot = the card in play (null for a card in hand). */
+function condOk(g, seat, slot, p) {
+  if (!turnOk(g, seat, p.turn)) return false;
+  if (p.cond2 && !condOk(g, seat, slot, {cond: p.cond2})) return false;
+  const c = p.cond; if (!c) return true;
+  if (c.k === "upturn") return g.p[seat].upTurn === g.turn;
+  if (c.k === "treat") return !!(slot && slot.tok && slot.tok.Treat);
+  if (c.k === "adorned") return !!(slot && slot.item);
+  if (c.k === "count") { const n = countSide(g, seat, c.side, c.zone, c.what, c.other && slot ? slot.c.u : null); return c.none ? n === 0 : n >= c.n; }
+  if (c.k === "moreplans") return g.p[other(seat)].plans.filter(Boolean).length > g.p[seat].plans.filter(Boolean).length;
+  if (c.k === "scenebal") { const sc = g.p[seat].scenes; return sc.filter(s => s.f).length <= sc.filter(s => !s.f).length; }
+  return true;
+}
 let INSP_DEPTH = 0;
 function inspOf(g, seat, slot) {
   if (!slot) return 0;
   const c = CN(slot.c.id); let v = (c.insp || 0) + (slot.mod || 0) + (slot.cmod || 0);
-  if (INSP_DEPTH > 2) return v;
+  if (INSP_DEPTH > 2) return Math.max(0, v);
   INSP_DEPTH++;
-  try { return v + passiveInsp(g, seat, slot, c); } finally { INSP_DEPTH--; }
+  try { return Math.max(0, v + passiveInsp(g, seat, slot, c)); } finally { INSP_DEPTH--; }
 }
 function passiveInsp(g, seat, slot, c) {
   let v = 0;
   for (const p of passivesOf(slot)) {
-    if (p.p === "flat" && turnOk(g, seat, p.turn)) v += p.amt;
-    if (p.p === "each") v += p.amt * countIn(g, seat, p.zone, p.what, p.other ? slot.c.u : null);
-    if (p.p === "while" && p.stat === "insp" && turnOk(g, seat, p.turn)) {
-      const sd = p.side === "self" ? seat : other(seat), n = countIn(g, sd, p.zone, p.what, p.other ? slot.c.u : null);
-      if (p.none ? n === 0 : n >= p.n) v += p.amt;
-    }
-    if (p.p === "treatself" && slot.tok && slot.tok.Treat) v += p.amt;
-    if (p.p === "adornedself" && slot.item) v += p.amt;
-    if (p.p === "aura" && p.self && turnOk(g, seat, p.turn) && matches(g, seat, slot.c, p.what, slotFor(p.what, slot))) v += p.amt;
+    if (!condOk(g, seat, slot, p)) continue;
+    if (p.p === "flat") v += p.amt;
+    if (p.p === "each") v += p.amt * countSide(g, seat, p.side || "self", p.zone, p.what, p.other ? slot.c.u : null);
+    if (p.p === "aura" && p.self && p.side !== "rival" && matches(g, seat, slot.c, p.what, slotFor(p.what, slot))) v += p.amt;
   }
-  g.p[seat].adv.forEach(s2 => {
+  // Auras from other cards: own side ("your" / "your and your Rival's") and the rival's side ("Rival's" / both).
+  for (let s = 0; s < 2; s++) g.p[s].adv.forEach((s2, col) => {
     if (!s2 || s2 === slot) return;
-    for (const p of passivesOf(s2)) if (p.p === "aura" && turnOk(g, seat, p.turn) && matches(g, seat, slot.c, p.what, slotFor(p.what, slot))) v += p.amt;
+    for (const p of passivesOf(s2)) {
+      if (p.p !== "aura") continue;
+      const hits = s === seat ? p.side !== "rival" : p.side === "rival" || p.side === "both";
+      if (hits && condOk(g, s, s2, p) && matches(g, seat, slot.c, p.what, slotFor(p.what, slot))) v += p.amt;
+    }
+    if (s === seat && s2.item && Math.abs(col - g.p[s].adv.indexOf(slot)) === 1)
+      for (const p of parse(s2.item.id).passive) if (p.p === "adjacent" && condOk(g, s, s2, p)) v += p.amt;
   });
   if (slot.item) for (const p of parse(slot.item.id).passive) {
-    if (p.p !== "adorn" || !turnOk(g, seat, p.turn)) continue;
-    if (p.cond && countIn(g, seat, p.cond.zone, p.cond.what) < 1) continue;
+    if ((p.p !== "adorn" && p.p !== "adorneach") || !condOk(g, seat, slot, p)) continue;
     if (p.cost) { const cc = c.cost || 0; if (p.cost.dir === "less" ? cc > p.cost.lim : cc < p.cost.lim) continue; }
-    v += p.amt;
+    v += p.p === "adorneach" ? p.amt * countSide(g, seat, p.side || "self", p.zone, p.what) : p.amt;
   }
   return v;
 }
@@ -350,8 +556,9 @@ function costOf(g, seat, card) {
   const c = CN(card.id); let v = c.cost || 0;
   const di = discountFor(g, seat, card); if (di >= 0) v -= g.p[seat].disc[di].n;
   for (const p of parse(card.id).passive) {
-    if (p.p === "costeach") v += p.amt * countIn(g, seat, "adv", p.what);
-    if (p.p === "while" && p.stat === "cost") { const sd = p.side === "self" ? seat : other(seat), n = countIn(g, sd, p.zone, p.what); if (p.none ? n === 0 : n >= p.n) v += p.amt; }
+    if (!condOk(g, seat, null, p)) continue;
+    if (p.p === "costeach") v += p.amt * countSide(g, seat, p.side || "self", p.zone || "adv", p.what);
+    if (p.p === "cost") v += p.amt;
   }
   return Math.max(0, v);
 }
@@ -388,6 +595,7 @@ function queue(g, seat, card, kind, front) {
 }
 function slotByU(g, u) { for (let s = 0; s < 2; s++) for (let c = 0; c < 3; c++) { const sl = g.p[s].adv[c]; if (sl && sl.c.u === u) return {s, c, sl}; } return null; }
 function candidates(g, e, op) {
+  if (op.who === "both") return candidates(g, e, Object.assign({}, op, {who: "self"})).concat(candidates(g, e, Object.assign({}, op, {who: "rival"})));
   const owner = e.seat, side = op.who === "rival" ? other(owner) : owner, P = g.p[side], out = [];
   if (op.zone === "adv" && op.what.adorning) P.adv.forEach((sl, col) => { if (sl && sl.item) out.push({z: "item", s: side, col}); });
   else if (op.zone === "adv") P.adv.forEach((sl, col) => { if (sl && !(op.other && sl.c.u === e.card.u) && matches(g, side, sl.c, op.what, sl)) out.push({z: "adv", s: side, col}); });
@@ -395,34 +603,59 @@ function candidates(g, e, op) {
   if (op.zone === "hand") P.hand.forEach(c => { if (!op.what.type && !op.what.kw.length ? true : matches(g, side, c, op.what)) out.push({z: "hand", s: side, u: c.u}); });
   if (op.zone === "scene") P.scenes.forEach(c => { if (matches(g, side, c, Object.assign({}, op.what, {type: null}))) out.push({z: "scene", s: side, u: c.u}); });
   if (op.acts.some(a => a.a === "adv") && !g.p[owner].adv.some(x => !x)) return [];
+  // Only 1 Treat per Character: when the whole point is to put a Treat, a Character that already has one isn't a target.
+  if (op.zone === "adv" && op.acts.length && op.acts.every(a => a.a === "tok" && a.k === "Treat")) return out.filter(r => !(r.z === "adv" && g.p[r.s].adv[r.col].tok.Treat));
   return out;
 }
 const refKey = r => [r.z, r.s, r.col ?? r.u].join(":");
 function applyActs(g, e, op, refs) {
+  if (op.acts.some(a => a.a === "swap2")) {
+    if (refs.length === 2 && refs[0].z === "adv" && refs[1].z === "adv" && refs[0].s === refs[1].s) { swapSlots(g, refs[0].s, refs[0].col, refs[1].col); log(g, e.seat, "The two Characters switched positions."); }
+    return;
+  }
   for (const r of refs) {
+    e.last = r;
     for (const a of op.acts) {
       if (r.z === "item") {
+        if (a.a === "drawcost") { const n = e.lastCost || 0; if (n) { draw(g, e.seat, n); log(g, e.seat, `Drew ${n} card${n === 1 ? "" : "s"}.`); } continue; }
         const sl = g.p[r.s].adv[r.col]; if (!sl || !sl.item) continue; const it = sl.item, nm = CN(it.id).name;
-        if (a.a === "retire" || a.a === "discard") { sl.item = null; g.p[r.s].rest.push(it); log(g, e.seat, `${nm} went to the Rest Zone.`); }
+        if (a.a === "retire" || a.a === "discard") { e.lastCost = CN(it.id).cost || 0; sl.item = null; g.p[r.s].rest.push(it); log(g, e.seat, `${nm} went to the Retirement Area.`); fire(g, "itemrest", {seat: r.s, id: it.id}); }
         else if (a.a === "hand") { sl.item = null; g.p[r.s].hand.push(it); log(g, e.seat, `${nm} returned to Hand.`); }
         else if (a.a === "bottom") { sl.item = null; g.p[r.s].main.unshift(it); }
         continue;
       }
       if (r.z === "adv") {
         const sl = g.p[r.s].adv[r.col]; if (!sl) continue; const nm = CN(sl.c.id).name;
-        if (a.a === "mod") { sl.mod += a.n; log(g, e.seat, `${nm} gets ${a.n > 0 ? "+" : ""}${a.n} Inspiration this turn.`); }
+        if (a.a === "mod") { sl.mod += a.n; log(g, e.seat, `${nm} gets ${a.n > 0 ? "+" : ""}${a.n} Inspiration this turn.`); if (a.n < 0) fire(g, "reduced", {seat: r.s, u: sl.c.u}); }
+        else if (a.a === "modmoved") { const n = sl.moved ? a.alt : a.n; sl.mod += n; log(g, e.seat, `${nm} gets +${n} Inspiration this turn${sl.moved ? " (it moved this turn)" : ""}.`); }
         else if (a.a === "modeach") { const n = a.n * countIn(g, e.seat, a.zone, a.what); sl.mod += n; log(g, e.seat, `${nm} gets ${n >= 0 ? "+" : ""}${n} Inspiration this turn.`); }
-        else if (a.a === "moveempty") { const P2 = g.p[r.s], to = P2.adv.findIndex(x => !x); if (to >= 0) { P2.adv[to] = sl; P2.adv[r.col] = null; log(g, e.seat, `${nm} moved to another slot.`); } }
+        else if (a.a === "moveempty") { const P2 = g.p[r.s], to = P2.adv.findIndex(x => !x); if (to >= 0) { P2.adv[to] = sl; P2.adv[r.col] = null; log(g, e.seat, `${nm} moved to another slot.`); movedSlot(g, r.s, sl); } }
+        else if (a.a === "swapself") {
+          const me = slotByU(g, e.card.u); if (!me || me.s !== r.s || me.c === r.col) continue;
+          swapSlots(g, r.s, me.c, r.col); log(g, e.seat, `${CN(me.sl.c.id).name} switched positions with ${nm}.`);
+          if (a.n) { me.sl.mod += a.n; sl.mod += a.n; log(g, e.seat, `Both get +${a.n} Inspiration this turn.`); }
+        }
         else if (a.a === "cmod") sl.cmod += a.n;
-        else if (a.a === "tok") { if (a.k === "Treat" && sl.tok.Treat) log(g, e.seat, `${nm} already has a Treat.`); else { sl.tok[a.k] = 1; log(g, e.seat, `Put a ${a.k} on ${nm}.`); } }
-        else if (a.a === "retire") retireSlot(g, r.s, r.col, "effect");
+        else if (a.a === "tok") putTok(g, r.s, sl, a.k, e.seat);
+        else if (a.a === "untreat") removeTreat(g, r.s, sl, e.seat);
+        else if (a.a === "unwrap") unwrap(g, r.s, sl);
+        else if (a.a === "adornthis") {
+          const d = detach(g, e.card.u); if (!d) continue;
+          if (sl.item) { g.p[r.s].rest.push(sl.item); fire(g, "itemrest", {seat: r.s, id: sl.item.id}); }
+          sl.item = d.card; log(g, e.seat, `${CN(d.card.id).name} adorned ${nm}.`);
+        }
+        else if (a.a === "ifinsp") { if (inspOf(g, r.s, sl) >= a.n) e.ops.splice(e.i + 1, 0, ...a.ops); else log(g, e.seat, `${nm} has less than ${a.n} Inspiration, so no bonus.`); }
+        else if (a.a === "retire") retireSlot(g, r.s, r.col, e.kind === "event" ? "event" : "effect");
         else if (a.a === "prot") { sl.prot = true; log(g, e.seat, `${nm} won't Retire in Contact this turn.`); }
         else if (a.a === "tap") sl.tapped = true; else if (a.a === "untap") sl.tapped = false;
         else if (a.a === "hand") { const d = detach(g, sl.c.u); if (d) { g.p[r.s].hand.push(d.card); log(g, e.seat, `${nm} returned to Hand.`); } }
         else if (a.a === "bottom") { const d = detach(g, sl.c.u); if (d) g.p[r.s].main.unshift(d.card); }
       } else {
+        if (a.a === "rivalscene") { if (addScene(g, other(e.seat), false)) log(g, e.seat, `${g.p[other(e.seat)].name} added a Scene.`); continue; }
         const L = locate(g, r.u); if (!L) continue; const nm = CN(L.card.id).name;
         if (a.a === "none") continue;
+        if (a.a === "sbottom") { const d = detach(g, r.u); if (d) { g.p[r.s].sdeck.unshift(d.card); log(g, e.seat, `${nm} went to the bottom of ${g.p[r.s].name}'s Scene Deck.`); } continue; }
+        if (a.a === "noboost") { L.card.nb = g.turn; log(g, e.seat, `${g.p[r.s].name} can't use ${nm}'s Inspo Boost this turn.`); continue; }
         if (a.a === "plan") {
           const P2 = g.p[e.seat]; let i = -1; for (let k = 3; k >= 0; k--) if (!P2.plans[k]) { i = k; break; }
           if (i < 0) { log(g, e.seat, "No empty Stage for a new Plan."); continue; }
@@ -431,14 +664,17 @@ function applyActs(g, e, op, refs) {
         }
         if (a.a === "hand" || a.a === "discard" || a.a === "adv" || a.a === "retire" || a.a === "bottom") {
           const d = detach(g, r.u); if (!d) continue;
-          if (a.a === "hand") { g.p[r.s].hand.push(d.card); log(g, e.seat, `Added ${nm} to Hand.`); }
-          else if (a.a === "discard" || a.a === "retire") { g.p[r.s].rest.push(d.card); log(g, e.seat, `${a.a === "discard" ? "Discarded" : "Retired"} ${nm}.`); }
+          if (a.a === "hand") { g.p[r.s].hand.push(d.card); log(g, e.seat, `Added ${nm} to Hand.`); if (L.z === "rest" && CN(d.card.id).type === "event") fire(g, "eventback", {seat: r.s, id: d.card.id}); }
+          else if (a.a === "discard" || a.a === "retire") {
+            g.p[r.s].rest.push(d.card); log(g, e.seat, `${a.a === "discard" ? "Discarded" : "Retired"} ${nm}.`);
+            if (a.a === "discard" && L.z === "hand") { e.paid = (e.paid || 0) + 1; e.lastDisc = d.card.id; fire(g, "discard", {seat: r.s, id: d.card.id}); }
+          }
           else if (a.a === "bottom") g.p[r.s].main.unshift(d.card);
           else if (a.a === "adv") { const col = g.p[e.seat].adv.findIndex(x => !x); if (col >= 0) { g.p[e.seat].adv[col] = newSlot(d.card); log(g, e.seat, `${nm} moved to the Adventure Area.`); } else g.p[r.s].rest.push(d.card); }
         } else if (L.z === "scenes") {
-          if (a.a === "untap") L.card.t = false; else if (a.a === "tap") L.card.t = true;
-          else if (a.a === "faceup") L.card.f = false; else if (a.a === "facedown") L.card.f = true;
-          log(g, e.seat, `${a.a === "faceup" ? "Turned up" : a.a === "untap" ? "Untapped" : "Changed"} ${nm}.`);
+          if (a.a === "untap") { L.card.t = false; if (r.s === e.seat) fire(g, "untapscene", {seat: r.s}); } else if (a.a === "tap") L.card.t = true;
+          else if (a.a === "faceup") { L.card.f = false; g.p[r.s].upTurn = g.turn; } else if (a.a === "facedown") L.card.f = true;
+          log(g, e.seat, `${a.a === "faceup" ? "Turned up" : a.a === "facedown" ? "Turned down" : a.a === "untap" ? "Untapped" : "Changed"} ${nm}${r.s !== e.seat ? ` (${g.p[r.s].name}'s)` : ""}.`);
         }
       }
     }
@@ -450,7 +686,72 @@ function execOp(g, e, op) {
     case "draw": draw(g, e.seat, op.n); log(g, e.seat, `Drew ${op.n} card${op.n > 1 ? "s" : ""}.`); return "done";
     case "addscene": for (let i = 0; i < op.n; i++) { if (addScene(g, e.seat, op.down) && op.tapped) P.scenes[P.scenes.length - 1].t = true; } log(g, e.seat, `Added ${op.n} Scene${op.tapped ? " (tapped)" : ""}.`); return "done";
     case "draweach": { const n = op.n * countIn(g, e.seat, op.zone, op.what, op.other ? e.card.u : null); if (n) draw(g, e.seat, n); log(g, e.seat, `Drew ${n} card${n === 1 ? "" : "s"}.`); return "done"; }
-    case "masstok": P.adv.forEach(sl => { if (sl && matches(g, e.seat, sl.c, op.what, null) && !(op.k === "Treat" && sl.tok.Treat)) sl.tok[op.k] = 1; }); log(g, e.seat, `Put a ${op.k} on each matching Character.`); return "done";
+    case "masstok": for (const s of op.both ? [e.seat, other(e.seat)] : [e.seat]) g.p[s].adv.forEach(sl => { if (sl && matches(g, s, sl.c, op.what, null)) putTok(g, s, sl, op.k, e.seat); }); return "done";
+    case "subjtok": { const f = slotByU(g, e.subj) || slotByU(g, e.card.u); if (f) putTok(g, f.s, f.sl, op.k, e.seat); return "done"; }
+    case "boosttok": {
+      if (!g.ex || !g.ex.cur) return "done";
+      const sl = P.adv[colFor(g, e.seat, g.ex.cur.i)];
+      if (sl && matches(g, e.seat, sl.c, op.what, null)) putTok(g, e.seat, sl, op.k, e.seat); else log(g, e.seat, "Inspo Boost had no effect (Character doesn't match).");
+      return "done";
+    }
+    case "selfuntap": { const f = slotByU(g, e.card.u); if (f) { f.sl.tapped = false; log(g, e.seat, `Untapped ${CN(f.sl.c.id).name}.`); } return "done"; }
+    case "selfmodeach": { const f = slotByU(g, e.card.u); if (f) { const n = op.n * countIn(g, e.seat, op.zone, op.what, op.other ? e.card.u : null); f.sl.mod += n; log(g, e.seat, `${CN(f.sl.c.id).name} gets +${n} Inspiration this turn.`); } return "done"; }
+    case "mill": { const got = []; for (let i = 0; i < op.n && P.main.length; i++) { const c = P.main.pop(); P.rest.push(c); got.push(CN(c.id).name); } log(g, e.seat, `Moved the top ${got.length} card${got.length === 1 ? "" : "s"} of the deck to the Retirement Area: ${got.join(", ") || "none"}.`); return "done"; }
+    case "randdisc": { const R = g.p[other(e.seat)], got = []; for (let i = 0; i < op.n && R.hand.length; i++) { const c = R.hand.splice(Math.floor(Math.random() * R.hand.length), 1)[0]; R.rest.push(c); got.push(CN(c.id).name); } log(g, e.seat, `${R.name}'s random card${got.length > 1 ? "s" : ""} went to the Retirement Area: ${got.join(", ") || "none (empty hand)"}.`); return "done"; }
+    case "massretire": { const sd = op.side === "rival" ? other(e.seat) : e.seat; for (let c = 0; c < 3; c++) { const sl = g.p[sd].adv[c]; if (sl && matches(g, sd, sl.c, op.what, sl)) retireSlot(g, sd, c, e.kind === "event" ? "event" : "effect"); } return "done"; }
+    case "drawto": { const n = g.p[other(e.seat)].hand.length - P.hand.length; if (n > 0) { draw(g, e.seat, n); log(g, e.seat, `Drew ${n} card${n === 1 ? "" : "s"}.`); } else log(g, e.seat, "Already has as many cards as the rival."); return "done"; }
+    case "discardall": { const n = P.hand.length; while (P.hand.length) { const c = P.hand.pop(); P.rest.push(c); fire(g, "discard", {seat: e.seat, id: c.id}); } e.paid = n; log(g, e.seat, `Discarded the whole hand (${n}).`); return "done"; }
+    case "drawpaid": { const n = e.paid || 0; if (n) { draw(g, e.seat, n); log(g, e.seat, `Drew ${n} card${n === 1 ? "" : "s"}.`); } return "done"; }
+    case "passpresent": {
+      const ks = (g.leftToks || {})[e.card.u] || []; if (g.leftToks) delete g.leftToks[e.card.u];
+      if (!ks.length) { log(g, e.seat, "It had no Present to pass on."); return "done"; }
+      e.ops.splice(e.i + 1, 0, ...ks.map(k => ({t: "pick", who: "self", zone: "adv", n: 1, what: {kw: []}, acts: [{a: "tok", k}], must: true, label: `Choose a Character in your Adventure Area to receive the Present`})));
+      return "done";
+    }
+    case "rivalreveal": {
+      // The rival shows a card from their hand (chosen at random here); the next choice may only take a card of that type.
+      const R = g.p[other(e.seat)], nx = e.ops[e.i + 1];
+      if (!R.hand.length) { log(g, e.seat, `${R.name} has no cards in hand to reveal.`); e.ops.splice(e.i + 1, 2); return "done"; }
+      const c = R.hand[Math.floor(Math.random() * R.hand.length)], t = CN(c.id).type;
+      g.reveal = {id: c.id, seat: other(e.seat), ts: Date.now(), kind: "hand"};
+      log(g, e.seat, `${R.name} revealed ${CN(c.id).name} (${t}) from their hand.`);
+      if (nx && nx.sametype) e.ops[e.i + 1] = Object.assign({}, nx, {what: {kw: [], type: t}, label: `You may discard 1 ${t} (same type as ${CN(c.id).name})`});
+      return "done";
+    }
+    case "ifpaid": if (e.paid) e.ops.splice(e.i + 1, 0, ...op.ops); else log(g, e.seat, "Nothing was discarded, so the rest doesn't happen."); return "done";
+    case "iflastdisc": if (e.lastDisc && matches(g, e.seat, {id: e.lastDisc}, op.what)) e.ops.splice(e.i + 1, 0, ...op.ops); else log(g, e.seat, "The discarded card doesn't match; no bonus."); return "done";
+    case "ifinfo": if (e.info && e.info.id && matches(g, e.seat, {id: e.info.id}, op.what)) e.ops.splice(e.i + 1, 0, ...op.ops); return "done";
+    case "revealif": { const top = P.main[P.main.length - 1]; if (!top) return "done"; log(g, e.seat, `Revealed the top card: ${CN(top.id).name}.`); g.reveal = {id: top.id, seat: e.seat, ts: Date.now(), kind: "top"}; if (matches(g, e.seat, top, op.what)) e.ops.splice(e.i + 1, 0, ...op.ops); else log(g, e.seat, "It doesn't match."); return "done"; }
+    case "topbot": {
+      const pile = P[op.deck], top = pile[pile.length - 1]; if (!top) return "done";
+      const nm = CN(top.id).name;
+      if (op.reveal) { log(g, e.seat, `Revealed the top card: ${nm}.`); g.reveal = {id: top.id, seat: e.seat, ts: Date.now(), kind: "top"}; } else log(g, e.seat, `${P.name} looks at the top card of their ${op.deck === "sdeck" ? "Scene Deck" : "Deck"}.`);
+      e.ops[e.i] = {t: "choose", options: [{label: `Leave ${nm} on top`, text: "", ops: []}, {label: `Put ${nm} on the bottom`, text: "", ops: [{t: "tobottom", deck: op.deck}]}]};
+      g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), label: "Top or bottom"};
+      return "wait";
+    }
+    case "tobottom": { const pile = P[op.deck]; if (pile.length) pile.unshift(pile.pop()); log(g, e.seat, "Put it on the bottom."); return "done"; }
+    case "unwrapone": { const r = op.ref === "last" && e.last && e.last.z === "adv" ? e.last : null; const f = r ? {s: r.s, sl: g.p[r.s].adv[r.col]} : slotByU(g, e.card.u) || (e.last && e.last.z === "adv" ? {s: e.last.s, sl: g.p[e.last.s].adv[e.last.col]} : null); if (f && f.sl) unwrap(g, f.s, f.sl); return "done"; }
+    case "selfmove": {
+      const f = slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f) return "done";
+      const empty = g.p[f.s].adv.map((x, i) => x ? -1 : i).filter(i => i >= 0);
+      if (!empty.length) { log(g, e.seat, "No empty slot to move to."); return "done"; }
+      if (empty.length === 1) { e.ops.splice(e.i + 1, 0, {t: "moveto", col: empty[0]}); return "done"; }
+      e.ops[e.i] = {t: "choose", options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", col: i}]}))};
+      g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), label: "Choose an empty slot"};
+      return "wait";
+    }
+    case "moveto": { const f = slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f || g.p[f.s].adv[op.col]) return "done"; g.p[f.s].adv[op.col] = f.sl; g.p[f.s].adv[f.c] = null; log(g, e.seat, `${CN(f.sl.c.id).name} moved to slot ${op.col + 1}.`); movedSlot(g, f.s, f.sl); return "done"; }
+    case "selfplan": {
+      const f = slotByU(g, e.card.u); if (!f) return "done";
+      let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; }
+      if (i < 0) { log(g, e.seat, "No empty Stage for a new Plan."); return "done"; }
+      const d = detach(g, f.sl.c.u); if (d) { P.plans[i] = d.card; log(g, e.seat, `${CN(d.card.id).name} became a Plan on Stage ${STAGES[i]}.`); }
+      return "done";
+    }
+    case "protall": g.p.forEach(pl => pl.adv.forEach(sl => { if (sl) sl.prot = true; })); log(g, e.seat, "No Character Retires in Contact this turn."); return "done";
+    case "flag": P[op.k] = true; if (op.k === "nopre") log(g, e.seat, "This turn, the rival's Removed Plans go to Hand instead of triggering Pre-plan."); return "done";
+    case "tmptrig": P.tmp = (P.tmp || []).concat([Object.assign({}, op.trig, {src: e.card})]); log(g, e.seat, "An effect lasts until the end of the turn."); return "done";
     case "ifplans": if (g.p[other(e.seat)].plans.filter(Boolean).length > P.plans.filter(Boolean).length) e.ops.splice(e.i + 1, 0, ...op.ops); else log(g, e.seat, "Condition not met (Rival doesn't have more Plans)."); return "done";
     case "selfadv": {
       const col = P.adv.findIndex(x => !x); if (col < 0) { log(g, e.seat, "No empty slot, so it stays put."); return "done"; }
@@ -459,7 +760,7 @@ function execOp(g, e, op) {
     }
     case "win": setWinner(g, e.seat, `${CN(e.card.id).name} reached Stage IV`); return "done";
     case "selfmod": { const f = slotByU(g, e.card.u); if (f) { f.sl.mod += op.n; log(g, e.seat, `${CN(f.sl.c.id).name} gets ${op.n > 0 ? "+" : ""}${op.n} Inspiration this turn.`); } return "done"; }
-    case "massmod": { const sd = op.side === "rival" ? other(e.seat) : e.seat; g.p[sd].adv.forEach(sl => { if (sl && !(op.other && sl.c.u === e.card.u) && matches(g, sd, sl.c, op.what, sl)) sl.mod += op.n; }); log(g, e.seat, `${sd === e.seat ? "Your" : "Rival's"} Characters get ${op.n > 0 ? "+" : ""}${op.n} Inspiration this turn.`); return "done"; }
+    case "massmod": { const sd = op.side === "rival" ? other(e.seat) : e.seat, hit = []; g.p[sd].adv.forEach(sl => { if (sl && !(op.other && sl.c.u === e.card.u) && matches(g, sd, sl.c, op.what, sl)) { sl.mod += op.n; hit.push(sl); } }); log(g, e.seat, `${sd === e.seat ? "Your" : "Rival's"} Characters get ${op.n > 0 ? "+" : ""}${op.n} Inspiration this turn.`); if (op.n < 0) hit.forEach(sl => fire(g, "reduced", {seat: sd, u: sl.c.u})); return "done"; }
     case "boost": {
       if (!g.ex || !g.ex.cur) return "done";
       const col = colFor(g, e.seat, g.ex.cur.i), sl = P.adv[col];
@@ -467,8 +768,8 @@ function execOp(g, e, op) {
       else log(g, e.seat, `Inspo Boost had no effect (Character doesn't match).`);
       return "done";
     }
-    case "removetreat": { const f = slotByU(g, e.card.u); if (f && f.sl.tok.Treat) { delete f.sl.tok.Treat; log(g, e.seat, `Removed the Treat on ${CN(f.sl.c.id).name}.`); } return "done"; }
-    case "if": { const side = e.seat; const n = countIn(g, side, op.zone, op.what, op.other ? e.card.u : null); if (n >= op.n) e.ops.splice(e.i + 1, 0, ...op.ops); else if (op.else) e.ops.splice(e.i + 1, 0, ...op.else); else log(g, e.seat, `Condition not met; skipped.`); return "done"; }
+    case "removetreat": { const f = slotByU(g, e.card.u); if (f) removeTreat(g, f.s, f.sl, e.seat); return "done"; }
+    case "if": { const side = e.seat; const n = countIn(g, side, op.zone, op.what, op.other ? e.card.u : null); if (op.none ? n === 0 : n >= op.n) e.ops.splice(e.i + 1, 0, ...op.ops); else if (op.else) e.ops.splice(e.i + 1, 0, ...op.else); else log(g, e.seat, `Condition not met; skipped.`); return "done"; }
     case "discount": P.disc = P.disc || []; P.disc.push({what: op.what, n: op.n}); log(g, e.seat, `Your next matching card costs ${op.n} less this turn.`); return "done";
     case "makeplan": { let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; } if (i < 0 || !P.main.length) { log(g, e.seat, "No empty Stage for a new Plan."); return "done"; } P.plans[i] = P.main.pop(); log(g, e.seat, `The top card of the deck became a Plan on Stage ${STAGES[i]}.`); return "done"; }
     case "choose": g.pick = {kind: "choose", owner: e.seat, options: op.options.map(o => ({label: o.label, text: o.text})), label: "Choose one effect"}; return "wait";
@@ -481,16 +782,32 @@ function execOp(g, e, op) {
       g.pick = {kind: op.t, owner: e.seat, side, n, idx, chosen: all ? idx.slice() : [], label: op.t === "lookplan" ? "Look at Plans" : "Choose a Plan to Remove"};
       return "wait";
     }
+    case "rivaloffer": {
+      const o = other(e.seat);
+      if (g.p[o].empty) return "done";
+      e.ops[e.i] = {t: "choose", options: [{label: `Draw ${op.n}`, text: `${P.name} then draws ${op.k} more.`, ops: [{t: "drawother", n: op.n}, {t: "draw", n: op.k}]}, {label: "Don't draw", text: "", ops: []}]};
+      g.pick = {kind: "choose", owner: o, options: e.ops[e.i].options.map(x => ({label: x.label, text: x.text})), label: `${P.name} offers you a card`};
+      return "wait";
+    }
+    case "drawother": draw(g, other(e.seat), op.n); log(g, other(e.seat), `${g.p[other(e.seat)].name} drew ${op.n} card${op.n > 1 ? "s" : ""}.`); return "done";
+    case "granttap": { const f = slotByU(g, e.card.u); if (f) { f.sl.gtap = {turn: g.turn, ops: op.ops}; log(g, e.seat, `${CN(f.sl.c.id).name} gains a [Tap] ability this turn.`); } return "done"; }
+    case "selfitemrest": {
+      const f = slotByU(g, e.card.u);
+      if (!f || !f.sl.item || !matches(g, e.seat, f.sl.item, op.what)) { log(g, e.seat, "There's no matching Item on this Character."); return "done"; }
+      const it = f.sl.item; f.sl.item = null; P.rest.push(it); log(g, e.seat, `${CN(it.id).name} went to the Retirement Area.`); fire(g, "itemrest", {seat: e.seat, id: it.id});
+      e.ops.splice(e.i + 1, 0, ...op.ops); return "done";
+    }
     case "reveal": {
-      const cards = []; for (let i = 0; i < op.n && P.main.length; i++) cards.push(P.main.pop());
+      const src = P[op.deck || "main"], cards = []; for (let i = 0; i < op.n && src.length; i++) cards.push(src.pop());
       log(g, e.seat, `Revealed ${cards.map(c => CN(c.id).name).join(", ") || "nothing"}.`);
       g.pick = {kind: "reveal", owner: e.seat, op, cards, chosen: [], label: `Choose up to ${op.k} from the revealed cards`};
       return "wait";
     }
     case "pick": {
+      if (op.paid) e.paid = 0;
       const cand = candidates(g, e, op);
       if (!cand.length) { log(g, e.seat, `No valid target for: ${op.label || "effect"}.`); return "done"; }
-      if (op.must && cand.length <= op.n) { applyActs(g, e, op, cand); return "done"; }
+      if (op.must && !op.upto && cand.length <= op.n) { applyActs(g, e, op, cand); return "done"; }
       g.pick = {kind: "pick", owner: e.seat, op, cand, chosen: [], n: op.n, label: op.label || "Choose a target", qid: e.id};
       return "wait";
     }
@@ -526,34 +843,136 @@ function resolvePick(g, ref) {
     if (pk.chosen.length >= Math.min(pk.n, pk.cand.length)) finishPick(g);
   }
 }
+/* Can this revealed card be chosen? ("choose 1 Item and 1 Character" allows one of each type.) */
+function revOk(g, pk, c) {
+  if (!matches(g, pk.owner, c, pk.op.what)) return false;
+  if (!pk.op.types) return true;
+  const t = CN(c.id).type;
+  return pk.op.types.includes(t) && !pk.chosen.some(u => { const x = pk.cards.find(y => y.u === u); return x && CN(x.id).type === t; });
+}
 function finishPick(g, skip) {
   const pk = g.pick; if (!pk) return; const e = g.q[0];
   g.pick = null;
   if (pk.kind === "pick" && !skip && e) applyActs(g, e, pk.op, pk.chosen);
   if (pk.kind === "reveal") {
     const P = g.p[pk.owner];
-    for (const c of pk.cards) {
-      if (!skip && pk.chosen.includes(c.u)) { P.hand.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to Hand.`); }
-      else if (pk.op.rest === "rest") P.rest.push(c); else P.main.unshift(c);
+    const pile = P[pk.op.deck || "main"];
+    for (const c of pk.cards.slice().reverse()) {
+      const col = P.adv.findIndex(x => !x), take = !skip && pk.chosen.includes(c.u);
+      if (take && pk.op.to === "adv" && col >= 0) { P.adv[col] = newSlot(c); log(g, pk.owner, `${CN(c.id).name} moved to the Adventure Area.`); }
+      else if (take && pk.op.to === "scene") { c.f = false; c.t = !!pk.op.tapped; P.scenes.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to the Scene Area${c.t ? ", tapped" : ""}.`); }
+      else if (take) { P.hand.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to Hand.`); }
+      else if (pk.op.rest === "rest") P.rest.push(c); else if (pk.op.rest === "top") pile.push(c); else pile.unshift(c);
     }
   }
   if (e) e.i++;
   runQueue(g);
 }
 
+/* ================= Triggers ("When ...", "Each time ...") ================= */
+/* ev: what happened. info: {seat: whose card/side it happened to, u: the Character involved, id: the card involved}. */
+function fire(g, ev, info) {
+  for (let s = 0; s < 2; s++) {
+    g.p[s].adv.forEach(sl => {
+      if (!sl) return;
+      const srcs = [[parse(sl.c.id).trig, false]];
+      if (sl.item) { const ip = parse(sl.item.id); srcs.push([ip.trig, true]); if (ip.grant) srcs.push([ip.grant.trig, false]); }
+      for (const [list, fromItem] of srcs) for (const t of list || []) {
+        if (t.ev !== ev || !trigHits(g, s, sl, t, info, fromItem)) continue;
+        if (t.once) { sl.fired = sl.fired || {}; const k = ev + ":" + g.turn; if (sl.fired[k]) continue; sl.fired[k] = 1; }
+        pushTrig(g, s, sl.c, t, info);
+      }
+    });
+    for (const t of g.p[s].tmp || []) if (t.ev === ev && trigHits(g, s, null, t, info, false)) pushTrig(g, s, t.src, t, info);
+  }
+}
+function trigHits(g, s, sl, t, info, fromItem) {
+  if (t.who === "self") { if (fromItem || !sl || info.u !== sl.c.u) return false; }
+  else if (t.who === "adorned") { if (!fromItem || !sl || info.u !== sl.c.u) return false; }
+  else if (t.who === "mine" && info.seat !== s) return false;
+  else if (t.who === "rival" && info.seat === s) return false;
+  if (t.what) {
+    const f = info.u ? slotByU(g, info.u) : null, card = info.id ? {id: info.id} : f ? f.sl.c : null;
+    if (!card || !matches(g, info.seat, card, t.what, null)) return false;
+  }
+  return true;
+}
+function pushTrig(g, seat, card, t, info) {
+  g.q.push({id: rid(), seat, card: {u: card.u, id: card.id}, kind: "trigger", ops: t.ops.slice(), i: 0, subj: info.u || null, info: {id: info.id || null}});
+  log(g, seat, `${CN(card.id).name}'s ability triggers.`);
+}
+/* Only 1 Treat per Character. Putting one on fires "When a Treat is put on this Character". */
+function putTok(g, s, sl, k, by) {
+  const nm = CN(sl.c.id).name;
+  if (k === "Treat" && sl.tok.Treat) { log(g, by, `${nm} already has a Treat (only 1 per Character).`); return false; }
+  sl.tok[k] = 1; log(g, by, `Put a ${k} on ${nm}.`);
+  if (k === "Treat") fire(g, "treatput", {seat: s, u: sl.c.u});
+  return true;
+}
+function removeTreat(g, s, sl, by) {
+  if (!sl.tok.Treat) return false;
+  delete sl.tok.Treat; log(g, by, `Removed the Treat on ${CN(sl.c.id).name}.`);
+  fire(g, "treatremove", {seat: s, u: sl.c.u});
+  return true;
+}
+const PRESENTS = {};
+function presentCard(k) {
+  const nm = k.toLowerCase();
+  if (!(nm in PRESENTS)) PRESENTS[nm] = Object.keys(C).find(id => C[id] && C[id].type === "token" && (C[id].name || "").toLowerCase() === nm && txt(C[id])) || null;
+  return PRESENTS[nm];
+}
+/* Unwrap a Present: its effect runs (for the Character it was on), then it's Removed. */
+function unwrap(g, s, sl, k) {
+  k = k || Object.keys(sl.tok).find(isPresent);
+  if (!k) { log(g, s, `${CN(sl.c.id).name} has no Present to Unwrap.`); return false; }
+  delete sl.tok[k];
+  log(g, s, `Unwrapped ${k} on ${CN(sl.c.id).name}.`);
+  const tid = presentCard(k), t = tid && parse(tid).trig.find(x => x.ev === "present");
+  const ops = t ? t.ops.slice() : [{t: "manual", text: `Resolve ${k}: ${tid ? txt(CN(tid)) : "see the token card"}`}];
+  g.q.push({id: rid(), seat: s, card: {u: sl.c.u, id: sl.c.id}, kind: "trigger", ops, i: 0, subj: sl.c.u, info: {id: tid}});
+  fire(g, "unwrap", {seat: s, u: sl.c.u});
+  return true;
+}
+function movedSlot(g, s, sl) { sl.moved = g.turn; fire(g, "move", {seat: s, u: sl.c.u}); }
+function swapSlots(g, s, a, b) {
+  const P = g.p[s], x = P.adv[a], y = P.adv[b]; P.adv[a] = y; P.adv[b] = x;
+  if (x) movedSlot(g, s, x); if (y) movedSlot(g, s, y);
+}
+
 /* ================= Core actions ================= */
+/* how: "contact" | "effect" | "event" (Retired by an Event's effect). Returns true if it left play. */
 function retireSlot(g, seat, col, how) {
   const P = g.p[seat], sl = P.adv[col]; if (!sl) return false;
   const nm = CN(sl.c.id).name;
   if (how === "contact" && sl.prot) { log(g, seat, `${nm} won't Retire in Contact.`); return false; }
-  if (how === "contact" && sl.item && parse(sl.item.id).passive.some(p => p.p === "itemsave")) { P.rest.push(sl.item); log(g, seat, `${CN(sl.item.id).name} went to the Rest Zone instead of ${nm}.`); sl.item = null; return false; }
+  for (const p of passivesOf(sl)) if (p.p === "prot" && (p.how === how || (p.how === "event" && how === "event")) && condOk(g, seat, sl, p)) { log(g, seat, `${nm} won't Retire ${how === "contact" ? "in Contact" : "by an Event's effect"}.`); return false; }
+  if (sl.item) {
+    const sv = parse(sl.item.id).passive.find(p => p.p === "itemsave" && (how === "contact" || !p.contact));
+    if (sv) {
+      const it = sl.item; P.rest.push(it); sl.item = null;
+      log(g, seat, `${CN(it.id).name} went to the Retirement Area instead of ${nm}.`);
+      fire(g, "itemrest", {seat, id: it.id});
+      if (sv.ops && sv.ops.length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "trigger", ops: sv.ops.slice(), i: 0});
+      return false;
+    }
+  }
+  if (how === "contact") {
+    const saver = P.adv.find(s2 => s2 && s2 !== sl && passivesOf(s2).some(p => p.p === "savehand"));
+    if (saver) { P.adv[col] = null; if (sl.item) P.rest.push(sl.item); P.hand.push(sl.c); log(g, seat, `${nm} returned to Hand instead of Retiring (${CN(saver.c.id).name}).`); return true; }
+  }
   P.adv[col] = null;
   if (sl.item) P.rest.push(sl.item);
   P.rest.push(sl.c);
+  // Remember its Presents for a moment, for [Farewell] effects that pass them on ("Deliver Present").
+  const pres = Object.keys(sl.tok || {}).filter(isPresent); if (pres.length) { g.leftToks = g.leftToks || {}; g.leftToks[sl.c.u] = pres; }
   log(g, seat, `${nm} retired${how === "contact" ? " in Contact" : ""}.`);
   queue(g, seat, sl.c, "farewell");
   const gr = sl.item && parse(sl.item.id).grant;
   if (gr && gr.farewell.length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "farewell", ops: gr.farewell.slice(), i: 0});
+  if (how === "contact") {
+    if (sl.item) for (const t of parse(sl.item.id).trig) if (t.ev === "retirecontact" && t.who === "adorned") pushTrig(g, seat, sl.c, t, {u: sl.c.u});
+    fire(g, "retirecontact", {seat, id: sl.c.id, u: sl.c.u});
+  }
   return true;
 }
 function payHarmony(g, seat, n) {
@@ -563,9 +982,48 @@ function payHarmony(g, seat, n) {
   for (let i = 0; i < n; i++) order[i].t = true;
   return true;
 }
-function onlyUseOk(g, seat, card) {
-  const p = parse(card.id).passive.find(x => x.p === "onlyuse");
-  return !p || countIn(g, seat, p.zone, p.what) >= p.n;
+/* "Only use when …": the card (an Event, or a Character's ability) can only be used while this holds.
+   The card being used doesn't count itself (an Event is no longer in hand once played). */
+function onlyCondOk(g, seat, p, selfU, slot) {
+  const me = g.p[seat], riv = g.p[other(seat)];
+  if (p.adorned) return !!(slot && slot.item);
+  if (p.empty) return me.adv.some(x => !x);
+  if (p.cmp === "plan") return riv.plans.filter(Boolean).length > me.plans.filter(Boolean).length;
+  if (p.cmp === "hand") return me.hand.filter(c => c.u !== selfU).length < riv.hand.length;
+  if (p.cmp === "adv") return me.adv.filter(Boolean).length < riv.adv.filter(Boolean).length;
+  if (p.all) return p.all.every(w => countIn(g, seat, "adv", w) > 0);
+  const side = p.side === "rival" ? other(seat) : seat;
+  const ex = side === seat && (p.other || p.zone === "hand" || p.zone === "adv") ? selfU : null;
+  const n = p.zone === "hand" && side === seat ? me.hand.filter(c => c.u !== selfU && matches(g, seat, c, p.what)).length : countIn(g, side, p.zone, p.what, ex);
+  return p.none ? n === 0 : n >= p.n;
+}
+function onlyUseOk(g, seat, card, slot) {
+  return parse(card.id).passive.filter(x => x.p === "onlyuse").every(p => onlyCondOk(g, seat, p, card.u, slot));
+}
+const onlyText = id => { const m = txt(CN(id)).match(/Only use when[^.。]*/i); return m ? m[0] + "." : "its condition isn't met."; };
+/* Why a card in hand can't be played right now (null if it can): shown by dimming it in the hand. */
+function playBlock(g, seat, card) {
+  const P = g.p[seat], c = CN(card.id), cost = costOf(g, seat, card);
+  if (!["character", "item", "event"].includes(c.type)) return null;
+  if (cost > harmony(g, seat)) return `Not enough Harmony (costs ${cost}).`;
+  if (c.type === "character" && !P.adv.some(x => !x)) return "Your Adventure Area is full.";
+  if (c.type === "item") {
+    const oa = parse(card.id).passive.find(x => x.p === "onlyadorn");
+    if (!P.adv.some(sl => sl && (!oa || matches(g, seat, sl.c, oa.what, null)))) return oa ? `Can only adorn ${oa.what.kw.join(" or ")}, and you have none in your Adventure Area.` : "You need a Character to adorn.";
+  }
+  if (c.type === "event") { if (!onlyUseOk(g, seat, card)) return onlyText(card.id); return eventNeeds(g, seat, card); }
+  return null;
+}
+/* An Event whose effect starts by choosing a target can't be played with no legal target
+   (e.g. "Choose 1 「Unicorn」 in your Adventure Area" with no Unicorn there). "Up to" choices may pick nothing. */
+function eventNeeds(g, seat, card) {
+  const ops = parse(card.id).event || [];
+  const op = ops.find(o => o.t === "pick" || o.t === "manual") || null;
+  if (!op || op.t !== "pick" || op.upto || op.optional || op.paid) return null;
+  if (ops.indexOf(op) > 0 && ops.slice(0, ops.indexOf(op)).some(o => !["flag", "tmptrig"].includes(o.t))) return null;
+  const e = {seat, card: {u: card.u, id: card.id}};
+  const cand = candidates(g, e, op).filter(r => !(r.z === "hand" && r.u === card.u));
+  return cand.length ? null : `${CN(card.id).name} can't be played: there's no legal target (${op.label || "nothing to choose"}).`;
 }
 /* Play a card from hand. target = column for Characters/Items. Returns an error string or null. */
 function playCard(g, seat, u, target, prepaid) {
@@ -580,7 +1038,8 @@ function playCard(g, seat, u, target, prepaid) {
     const oa = parse(L.card.id).passive.find(x => x.p === "onlyadorn");
     if (oa && !matches(g, seat, P.adv[target].c, oa.what, null)) return `${c.name} can only adorn ${oa.what.kw.join(" or ")}.`;
   } else if (c.type === "event") {
-    if (!onlyUseOk(g, seat, L.card)) return `${c.name} can't be played yet: its "Only use when" condition isn't met.`;
+    if (!onlyUseOk(g, seat, L.card)) return `${c.name} can't be played now: ${onlyText(L.card.id)}`;
+    const need = eventNeeds(g, seat, L.card); if (need) return need;
   } else return "Only Characters, Events and Items are played from hand.";
   if (!prepaid && cost > 0) {
     if (harmony(g, seat) < cost) return `Not enough Harmony: ${c.name} costs ${cost}, you have ${harmony(g, seat)} untapped Scenes.`;
@@ -589,24 +1048,35 @@ function playCard(g, seat, u, target, prepaid) {
   }
   const di = discountFor(g, seat, L.card); if (di >= 0) P.disc.splice(di, 1);
   const d = detach(g, u);
-  if (c.type === "character") { P.adv[target] = newSlot(d.card); log(g, seat, `Played ${c.name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); }
-  else if (c.type === "item") { const sl = P.adv[target]; if (sl.item) { P.rest.push(sl.item); log(g, seat, `${CN(sl.item.id).name} went to the Rest Zone.`); } sl.item = d.card; log(g, seat, `${c.name} adorned ${CN(sl.c.id).name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); }
+  if (c.type === "character") { P.adv[target] = newSlot(d.card); log(g, seat, `Played ${c.name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); fire(g, "enter", {seat, u: d.card.u}); }
+  else if (c.type === "item") {
+    const sl = P.adv[target];
+    if (sl.item) { const old = sl.item; P.rest.push(old); log(g, seat, `${CN(old.id).name} went to the Retirement Area.`); fire(g, "itemrest", {seat, id: old.id}); }
+    sl.item = d.card; log(g, seat, `${c.name} adorned ${CN(sl.c.id).name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); fire(g, "adorn", {seat, u: sl.c.u});
+  }
   else if (c.type === "event") {
     d.card.owner = seat; g.res = g.res || []; g.res.push(d.card);
     g.reveal = {id: d.card.id, seat, ts: Date.now()};
     log(g, seat, `Played ${c.name} (${cost} Harmony).`);
     if (!queue(g, seat, d.card, "event")) finishEntry(g, {kind: "event", card: d.card, seat});
+    fire(g, "event", {seat, id: d.card.id});
   }
   return null;
 }
 function tapAbility(g, seat, col, kind) {
   const sl = g.p[seat].adv[col]; if (!sl) return "No Character there.";
+  const ou = parse(sl.c.id).passive.find(p => p.p === "onlyuse" && !onlyCondOk(g, seat, p, sl.c.u, sl));
+  if (ou && ou.adorned) return "This ability can only be used while the Character is Adorned with an Item.";
+  if (ou && ou.empty) return "This ability needs an empty slot in your Adventure Area.";
+  if (ou) return `${CN(sl.c.id).name}'s ability can't be used now: ${onlyText(sl.c.id)}`;
   if (kind === "tap") { if (sl.tapped) return "That Character is already tapped."; sl.tapped = true; }
   if (kind === "act" && !sl.tok.Treat) return "It needs a Treat to use that ability.";
-  log(g, seat, `${CN(sl.c.id).name} used its ${kind === "tap" ? "[Tap]" : "[Remove the Treat]"} ability.`);
+  if (kind === "dact" && !g.p[seat].hand.length) return "You need a card in hand to discard for that ability.";
+  log(g, seat, `${CN(sl.c.id).name} used its ${kind === "tap" ? "[Tap]" : kind === "dact" ? "[Discard]" : "[Remove the Treat]"} ability.`);
   if (!queue(g, seat, sl.c, kind)) {
     const gr = sl.item && parse(sl.item.id).grant;
     if (gr && gr[kind].length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind, ops: gr[kind].slice(), i: 0});
+    else if (kind === "tap" && sl.gtap && sl.gtap.turn === g.turn) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind, ops: sl.gtap.ops.slice(), i: 0});
   }
   return null;
 }
@@ -623,7 +1093,8 @@ function beginTurn(g, seat) {
 function endTurn(g) {
   const P = g.p[g.active];
   if (P.hand.length > 10) { g.phase = "discard"; log(g, g.active, `Discard down to 10 cards.`); return; }
-  for (const pl of g.p) { pl.adv.forEach(s => { if (s) { s.mod = 0; s.cmod = 0; s.prot = false; } }); pl.disc = []; }
+  if (g.endFired !== g.turn) { g.endFired = g.turn; fire(g, "endturn", {seat: g.active}); if (g.q.length) runQueue(g); }
+  for (const pl of g.p) { pl.adv.forEach(s => { if (s) { s.mod = 0; s.cmod = 0; s.prot = false; } }); pl.disc = []; pl.tmp = []; pl.nopre = false; }
   g.phase = "end";
   const next = g.goldfish ? g.active : other(g.active);
   if (g.goldfish) g.turn++;
@@ -639,7 +1110,7 @@ function seekColumn(g) {
   while (g.ex && g.ex.i < 3) {
     const a = g.active, o = other(a), ca = colFor(g, a, g.ex.i), co = colFor(g, o, g.ex.i);
     const A = g.p[a].adv[ca], O = g.p[o].adv[co];
-    if (A && O) { g.ex.cur = {i: g.ex.i, kind: "contact"}; return; }
+    if (A && O) { g.ex.cur = {i: g.ex.i, kind: "contact"}; g.ex.boost = {stage: "active", flips: [0, 0]}; return; }
     if (A && !O) { g.ex.cur = {i: g.ex.i, kind: "solo"}; return; }
     g.ex.i++;
   }
@@ -653,10 +1124,42 @@ function resolveContact(g) {
   const ia = inspOf(g, a, A), io = inspOf(g, o, O);
   log(g, a, `Contact: ${CN(A.c.id).name} (${ia}) vs ${CN(O.c.id).name} (${io}).`);
   const loseA = ia <= io, loseO = io <= ia;
-  A.cmod = 0; O.cmod = 0;
+  A.cmod = 0; O.cmod = 0; g.ex.boost = null;
   if (loseA) retireSlot(g, a, ca, "contact");
   if (loseO) retireSlot(g, o, co, "contact");
   g.ex.after = true;
+}
+/* Inspo Boost, in priority order: the turn player flips first, then the rival; once the rival starts the turn player
+   can't add more. Boosts last until the end of this Contact. */
+const boostSeat = g => g.ex && g.ex.cur && g.ex.cur.kind === "contact" && !g.ex.after && g.ex.boost ? (g.ex.boost.stage === "active" ? g.active : g.ex.boost.stage === "rival" ? other(g.active) : null) : null;
+/* A face-up Scene can only be flipped for Inspo Boost if its boost works on your Character in this Contact
+   (e.g. a 「Rarity」 Scene can't be flipped for Applejack), it isn't blocked this turn, and a Treat boost has room. */
+function boostFits(g, seat, sc) {
+  if (!sc || sc.f || sc.nb === g.turn || !g.ex || !g.ex.cur) return false;
+  const ops = parse(sc.id).boost; if (!ops.length) return false;
+  const sl = g.p[seat].adv[colFor(g, seat, g.ex.cur.i)]; if (!sl) return false;
+  return ops.some(op => op.t === "boost" ? matches(g, seat, sl.c, op.what, sl)
+    : op.t === "boosttok" ? matches(g, seat, sl.c, op.what, sl) && !(op.k === "Treat" && sl.tok && sl.tok.Treat) : true);
+}
+const boostable = (g, seat) => g.p[seat].scenes.some(s => boostFits(g, seat, s));
+function flipBoost(g, seat, u) {
+  if (boostSeat(g) !== seat) return g.ex && g.ex.boost && g.ex.boost.stage === "rival" && seat === g.active ? "Your rival is boosting now; you can't add more." : "Wait for your turn to boost.";
+  const sc = g.p[seat].scenes.find(x => x.u === u); if (!sc || sc.f) return "Pick a face-up Scene.";
+  if (!boostFits(g, seat, sc)) {
+    const sl = g.p[seat].adv[colFor(g, seat, g.ex.cur.i)];
+    return !parse(sc.id).boost.length ? `${CN(sc.id).name} has no Inspo Boost.` : sc.nb === g.turn ? `${CN(sc.id).name}'s Inspo Boost can't be used this turn.`
+      : `${CN(sc.id).name}'s Inspo Boost can't boost ${sl ? CN(sl.c.id).name : "that Character"}.`;
+  }
+  sc.f = true; g.ex.boost.flips[seat]++;
+  log(g, seat, `${g.p[seat].name} flipped ${CN(sc.id).name} for an Inspo Boost.`);
+  queue(g, seat, sc, "boost");
+  return null;
+}
+/* "Done boosting": hand over to the rival, or resolve the Contact once both are done. */
+function boostDone(g) {
+  const b = g.ex && g.ex.boost; if (!b) return;
+  if (b.stage === "active" && boostable(g, other(g.active)) && !g.p[other(g.active)].empty) { b.stage = "rival"; return; }
+  b.stage = "done"; resolveContact(g);
 }
 function nextColumn(g) { if (!g.ex) return; g.ex.i++; g.ex.cur = null; g.ex.after = false; seekColumn(g); }
 function canAdvance(g, seat) { const P = g.p[seat], opp = g.p[other(seat)]; return P.stage < 4 && !opp.plans[P.stage]; }
@@ -670,15 +1173,23 @@ function advanceStory(g, seat) {
   if (P.stage >= 4) { runQueue(g); setWinner(g, seat, "reached Story Stage IV"); }
   return null;
 }
-function disruptPlan(g, seat, at) {
+function disruptPlan(g, seat, at, viaEffect) {
   const o = other(seat), i = at != null ? at : lowestPlan(g, o); if (i < 0 || !g.p[o].plans[i]) return "Your rival has no Plans left.";
   const P = g.p[o], card = P.plans[i]; P.plans[i] = null;
-  const pre = /\[Pre-plan\]/i.test(txt(CN(card.id)));
-  if (pre) {
-    card.owner = o; g.res = g.res || []; g.res.push(card); g.reveal = {id: card.id, seat: o, ts: Date.now(), pre: true};
-    log(g, seat, `Disrupted ${P.name}'s Stage ${STAGES[i]} Plan: ${CN(card.id).name} [Pre-plan] resolves.`);
+  const hasPre = /\[Pre-plan\]/i.test(txt(CN(card.id))), pre = hasPre && !g.p[seat].nopre && !viaEffect;
+  // The Plan is revealed to both players either way.
+  g.reveal = {id: card.id, seat: o, ts: Date.now(), kind: viaEffect ? "removed" : pre ? "pre" : hasPre ? "preblocked" : "plan", stage: i};
+  if (viaEffect) { P.rest.push(card); log(g, seat, `Removed ${P.name}'s Stage ${STAGES[i]} Plan: ${CN(card.id).name} went to the Retirement Area.`); }
+  else if (pre) {
+    card.owner = o; g.res = g.res || []; g.res.push(card);
+    log(g, seat, `Intervened ${P.name}'s Stage ${STAGES[i]} Plan: ${CN(card.id).name} [Pre-plan] resolves.`);
     if (!queue(g, o, card, "preplan")) finishEntry(g, {kind: "preplan", card, seat: o});
-  } else { P.hand.push(card); log(g, seat, `Disrupted ${P.name}'s Stage ${STAGES[i]} Plan; it returned to their hand.`); }
+    fire(g, "preplan", {seat: o, id: card.id});
+  } else if (hasPre) {
+    // A Pre-plan card taken as a Plan always goes to the Retirement Area, even when its effect can't activate.
+    P.rest.push(card); log(g, seat, `Intervened ${P.name}'s Stage ${STAGES[i]} Plan: ${CN(card.id).name}'s [Pre-plan] was blocked, and it went to the Retirement Area.`);
+  } else { P.hand.push(card); log(g, seat, `Intervened ${P.name}'s Stage ${STAGES[i]} Plan: ${CN(card.id).name} was revealed and returned to their hand.`); }
+  fire(g, "planremoved", {seat: o, id: card.id});
   return null;
 }
 function setupGame(decks, names, opts) {
@@ -687,8 +1198,51 @@ function setupGame(decks, names, opts) {
   g.p[0] = deckToPlayer(names[0], decks[0], opts.sleeves ? opts.sleeves[0] : SET.sleeve);
   g.p[1] = decks[1] ? deckToPlayer(names[1], decks[1], opts.sleeves ? opts.sleeves[1] : "teal") : emptyPlayer();
   for (let s = 0; s < 2; s++) if (!g.p[s].empty) draw(g, s, 5);
-  log(g, g.first, `${g.p[g.first].name} goes first. Both players drew 5.`);
+  if (opts.match) { g.match = opts.match; log(g, g.first, `Best of ${g.match.bo}: game ${g.match.game}. Score ${g.p[0].name} ${g.match.wins[0]}–${g.match.wins[1]} ${g.p[1].name}.`); }
+  g.decideMode = opts.decide || null;
+  if (opts.decide && !g.goldfish) {
+    // Decide who goes first with a coin toss (Player 2 calls it) or rock-paper-scissors (both pick in secret).
+    g.phase = "decide"; g.decide = {mode: opts.decide, caller: 1, call: null, flip: null, picks: [null, null], ts: 0, done: false};
+    log(g, 0, opts.decide === "coin" ? `Coin toss for who goes first: ${g.p[1].name} calls it.` : "Rock-paper-scissors for who goes first.");
+    return g;
+  }
+  log(g, g.first, `${g.p[g.first].name} goes first${g.match && g.match.game > 1 ? " (lost the last game)" : ""}. Both players drew 5.`);
   return g;
+}
+const RPS_BEATS = {rock: "scissors", paper: "rock", scissors: "paper"};
+const DECIDE_MS = 3600;  // how long the coin / rock-paper-scissors reveal plays
+const decideAnim = g => !!(g && g.decide && g.decide.ts && Date.now() - g.decide.ts < DECIDE_MS);
+/* Whose input the decision is waiting on (hot-seat turns the board to them). */
+function decideSeat(g) { const d = g.decide; if (!d || g.phase !== "decide") return null; return d.mode === "coin" ? d.caller : d.picks[0] ? 1 : 0; }
+function decideAct(g, seat, v) {
+  const d = g.decide; if (!d || g.phase !== "decide") return "That's already decided.";
+  if (d.mode === "coin") {
+    if (seat !== d.caller) return `${g.p[d.caller].name} calls the coin toss.`;
+    if (v !== "heads" && v !== "tails") return null;
+    d.call = v; d.flip = Math.random() < .5 ? "heads" : "tails"; d.ts = Date.now();
+    return finishDecide(g, d.call === d.flip ? d.caller : other(d.caller), `${g.p[d.caller].name} called ${v}; the coin landed ${d.flip}.`);
+  }
+  if (!RPS_BEATS[v]) return null;
+  if (d.picks[seat]) return "You already picked. Waiting for your rival.";
+  d.picks[seat] = v;
+  if (!d.picks[0] || !d.picks[1]) return null;
+  const [a, b] = d.picks; d.last = [a, b]; d.ts = Date.now();
+  if (a === b) { d.picks = [null, null]; d.tie = true; log(g, 0, `Rock-paper-scissors: both picked ${a}. Go again!`); return null; }
+  d.tie = false;
+  return finishDecide(g, RPS_BEATS[a] === b ? 0 : 1, `Rock-paper-scissors: ${g.p[0].name} ${a}, ${g.p[1].name} ${b}.`);
+}
+function finishDecide(g, w, msg) {
+  g.decide.done = true; g.decide.winner = w;
+  g.first = w; g.active = w; g.phase = "mulligan";
+  log(g, w, `${msg} ${g.p[w].name} goes first.`);
+  return null;
+}
+/* Options for the next game: in a best of three the loser of the last game goes first; otherwise decide again. */
+function nextGameOpts(g) {
+  const m = g.match;
+  const mode = g.decideMode || (m && m.decide) || null;
+  if (m && g.winner != null && Math.max(...m.wins) < Math.ceil(m.bo / 2)) return {first: other(g.winner), match: {bo: m.bo, wins: m.wins.slice(), game: m.game + 1, decide: mode}, decide: null};
+  return {first: Math.random() < .5 ? 0 : 1, decide: mode, match: m ? {bo: m.bo, wins: [0, 0], game: 1, decide: mode} : null};
 }
 function mulligan(g, seat, redo) {
   const P = g.p[seat];
@@ -933,8 +1487,15 @@ function cardHtml(card, owner, opts) {
   const cls = ["sc", opts.cls || "", opts.tap ? "tap" : "", SEL && card && SEL === card.u ? "sel" : "", opts.pick ? "pickable" : ""].join(" ");
   const drag = opts.drag && canAct(owner) ? ' data-drag="1"' : "";
   if (!face) return `<div class="${cls} back" data-u="${esc(card ? card.u : "")}" data-owner="${owner}" style="${sleeveCss(owner)}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}><span>IV</span></div>`;
-  return `<div class="${cls}" data-u="${esc(card.u)}" data-id="${esc(card.id)}" data-owner="${owner}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}>${art(card.id)}</div>`;
+  return `<div class="${cls}" data-u="${esc(card.u)}" data-id="${esc(card.id)}" data-owner="${owner}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}${opts.title ? ` title="${esc(opts.title)}"` : ""}>${art(card.id)}</div>`;
 }
+/* A landscape card (Story): the full image, falling back to the sprite when offline. */
+function landHtml(id, u, owner) {
+  const c = CN(id);
+  const pic = c.img ? `<img src="${esc(c.img)}" alt="${esc(c.name)}" loading="lazy" draggable="false" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'art',style:this.dataset.s}))" data-s="${esc(H.artStyle(key(id)) || "")}">` : art(id);
+  return `<div class="sc land" data-u="${esc(u)}" data-id="${esc(id)}" data-owner="${owner}">${pic}</div>`;
+}
+const isLand = id => CN(id).type === "story";
 const pickSet = () => new Set(G && G.pick && G.pick.kind === "pick" ? G.pick.cand.map(refKey) : []);
 const chosenSet = () => new Set(G && G.pick && G.pick.kind === "pick" ? G.pick.chosen.map(refKey) : []);
 function slotHtml(seat, col) {
@@ -950,9 +1511,11 @@ function slotHtml(seat, col) {
       + (sl.item ? `<div class="itm">${cardHtml(sl.item, seat, {cls: "tiny " + (pk.has(`item:${seat}:${col}`) ? (ch.has(`item:${seat}:${col}`) ? "sel" : "drop-ok") : ""), drag: true, ref: `item:${seat}:${col}`})}</div>` : "")
       + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
+      + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
       + (() => { if (!canAct(seat) || g.winner != null) return ""; const p = parse(sl.c.id), gr = sl.item && parse(sl.item.id).grant;
-          const canTap = !sl.tapped && (p.tap.length || (gr && gr.tap.length)), canAct2 = p.act.length && sl.tok.Treat;
-          return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : ""; })();
+          const canTap = !sl.tapped && (p.tap.length || (gr && gr.tap.length) || (sl.gtap && sl.gtap.turn === g.turn)), canAct2 = p.act.length && sl.tok.Treat;
+          const canD = p.dact.length && P.hand.length;
+          return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : canD ? `<button class="abil" data-abil="dact:${seat}:${col}" title="Discard a card to use the ability">Ability</button>` : ""; })();
   }
   const tt = TT.has(rk);
   return `<div class="slot ${sl ? "filled" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
@@ -961,22 +1524,31 @@ function sideHtml(seat, isOpp) {
   const g = G, P = g.p[seat];
   const cols = isOpp ? [2, 1, 0] : [0, 1, 2];
   const pk = pickSet(), ch = chosenSet();
-  const scenes = P.scenes.map(s => { const rk = `scene:${seat}:${s.u}`; return cardHtml(s, seat, {face: !s.f, tap: s.t, cls: "small " + (pk.has(rk) ? "drop-ok " : "") + (ch.has(rk) ? "sel" : "") + (g.pay && g.pay.seat === seat && !s.t ? " drop-ok" : ""), ref: rk}); }).join("");
+  const scenes = P.scenes.map(s => { const rk = `scene:${seat}:${s.u}`; return cardHtml(s, seat, {face: !s.f, tap: s.t, cls: "small " + (pk.has(rk) ? "drop-ok " : "") + (ch.has(rk) ? "sel" : "") + (g.pay && g.pay.seat === seat && !s.t ? " drop-ok" : "") + (boostSeat(g) === seat && canAct(seat) && !g.pick && boostFits(g, seat, s) ? " drop-ok" : ""), ref: rk}); }).join("");
   const restTop = P.rest[P.rest.length - 1];
-  const piles = `<div class="pile" data-pile="main:${seat}" data-drop="deck:${seat}">${P.main.length ? cardHtml({u: "deck-" + seat}, seat, {face: false, cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Deck ${P.main.length}</span></div>
-    <div class="pile" data-pile="sdeck:${seat}">${P.sdeck.length ? cardHtml({u: "sdeck-" + seat}, seat, {face: false, cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Scenes ${P.sdeck.length}</span></div>
-    <div class="pile" data-pile="rest:${seat}" data-drop="rest:${seat}">${restTop ? cardHtml(restTop, seat, {cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Rest ${P.rest.length}</span></div>`;
+  // As on a real playmat: the Scene deck at the left end of the Scene row, Retirement in the right corner with the deck
+  // right under it (mirrored for the player across the table).
+  const sdeckPile = `<div class="pile sdeckp" data-pile="sdeck:${seat}">${P.sdeck.length ? cardHtml({u: "sdeck-" + seat}, seat, {face: false, cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Scenes ${P.sdeck.length}</span></div>`;
+  const piles = `<div class="pile" data-pile="rest:${seat}" data-drop="rest:${seat}">${restTop ? cardHtml(restTop, seat, {cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Retirement ${P.rest.length}</span></div>
+    <div class="pile" data-pile="main:${seat}" data-drop="deck:${seat}">${P.main.length ? cardHtml({u: "deck-" + seat}, seat, {face: false, cls: "small"}) : `<div class="empty"></div>`}<span class="cnt">Deck ${P.main.length}</span></div>`;
+  // Story cards are landscape: show the whole picture in a landscape frame. Each Plan sits face-down under its Story
+  // card with a strip showing, as on a real playmat. Pointing at a Story card enlarges it.
+  // The Main Character stands on the Story stage it has reached (or on Start before Stage I).
+  const mcCard = P.mc ? cardHtml({u: "mc-" + seat, id: P.mc}, seat, {cls: "small"}) : "";
   const stages = [0, 1, 2, 3].map(i => {
     const sid = P.story[i], plan = P.plans[i];
-    return `<div class="stage ${P.stage === i + 1 ? "on" : ""} ${P.stage > i + 1 ? "done" : ""}" ${canAct(seat) ? `data-drop="plan:${seat}"` : ""}>${sid ? cardHtml({u: `st-${seat}-${i}`, id: sid}, seat, {cls: "tiny"}) : `<div class="sc tiny back" style="${sleeveCss(seat)}"></div>`}${plan ? `<div class="plan">${cardHtml(plan, seat, {face: false, cls: "tiny"})}</div>` : ""}<span class="num">${STAGES[i]}</span></div>`;
+    const here = P.mc && P.stage === i + 1 ? `<div class="mcon" title="${esc(CN(P.mc).name)} is on Stage ${STAGES[i]}">${mcCard}</div>` : "";
+    const st = sid ? landHtml(sid, `st-${seat}-${i}`, seat) : `<div class="sc land back" style="${sleeveCss(seat)}"></div>`;
+    const pl = plan ? `<div class="plan" title="Stage ${STAGES[i]} Plan (face-down)">${cardHtml(plan, seat, {face: false, cls: "land"})}<span>Plan</span></div>` : "";
+    return `<div class="stage ${P.stage === i + 1 ? "on" : ""} ${P.stage > i + 1 ? "done" : ""} ${plan ? "has-plan" : ""}" ${canAct(seat) ? `data-drop="plan:${seat}"` : ""}>${pl}${st}<span class="num">${STAGES[i]}</span>${here}</div>`;
   }).join("");
-  const mc = P.mc ? `<div class="mcbox">${cardHtml({u: "mc-" + seat, id: P.mc}, seat, {cls: "small"})}<span class="lvl">${P.stage ? "Stage " + STAGES[P.stage - 1] : "Start"}</span></div>` : "";
-  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<span class="zl" style="margin-left:22px">Hand ${P.hand.length}</span></div>` : "";
+  const mc = P.mc ? `<div class="mcbox ${P.stage ? "left" : ""}">${P.stage ? `<div class="sc small mcghost"></div>` : mcCard}<span class="lvl">Start</span></div>` : "";
+  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px">${esc(P.name)} · Hand ${P.hand.length}</span></div>` : "";
   const mat = bgCss(isOpp ? "oppMat" : "mat", isOpp ? SET.oppMat : SET.mat);
   return `<div class="side ${isOpp ? "opp" : "me"}" style="${mat}">
     <div class="srow adv">${cols.map(c => slotHtml(seat, c)).join("")}</div>
-    <div class="srow mid"><div class="scenes" data-drop="scenes:${seat}"><span class="zl" style="margin-right:8px">Scenes · ${harmony(g, seat)} Harmony</span>${scenes}</div><div class="piles">${piles}</div></div>
-    <div class="srow"><span class="zl">${esc(P.name)}</span><div class="story">${mc}${stages}</div><span style="flex:1"></span>${oppHand}</div>
+    <div class="srow storyrow">${isOpp ? "" : `<span class="zl">${esc(P.name)}</span>`}<div class="story">${mc}${stages}</div><span style="flex:1"></span>${oppHand}</div>
+    <div class="srow mid">${sdeckPile}<div class="scenes" data-drop="scenes:${seat}"><span class="zl" style="margin-right:8px">Scenes · ${harmony(g, seat)} Harmony</span>${scenes}</div><div class="piles">${piles}</div></div>
   </div>`;
 }
 function phaseKey(g) { return g.phase === "discard" || g.phase === "endready" ? "end" : g.phase === "mulligan" ? "start" : g.phase; }
@@ -992,7 +1564,7 @@ function inspHtml() {
   const stat = (lbl, v, note, cls) => v == null ? "" : `<div class="st ${cls}"><span>${lbl}</span><b>${v}${note}</b></div>`;
   const autoNote = p.auto || p.manual ? `<div class="meta">${p.auto ? `✓ ${p.auto} automated` : ""}${p.manual ? `${p.auto ? " · " : ""}${p.manual} by hand` : ""}</div>` : "";
   const img = c.img ? `<img src="${esc(c.img)}" alt="${esc(c.name)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'art',style:this.dataset.s}))" data-s="${esc(H.artStyle(key(pid)) || "")}">` : art(pid);
-  return `<div class="ins-card"><button class="ins-img" data-do="zoom" aria-label="Show ${esc(c.name)} larger">${img}</button>
+  return `<div class="ins-card"><button class="ins-img ${isLand(pid) ? "land" : ""}" data-do="zoom" aria-label="Show ${esc(c.name)} larger">${img}</button>
     <div class="ins-head"><h3>${esc(c.name)}</h3><div class="meta">${esc(typeLabel(c.type))} · ${esc(key(pid))}</div>
       <div class="stats">${stat("Cost", cost, costNote, "cost")}${stat("Inspiration", insp, inspNote, "pow")}</div></div></div>
     ${(c.kw || []).length ? `<div class="meta kwl">${esc(c.kw.join(" · "))}</div>` : ""}
@@ -1026,7 +1598,9 @@ function openMenu() {
 }
 function promptHtml(me) {
   const g = G, act = g.active;
-  if (g.winner != null) return `<h4>Game over</h4><p style="margin:0 0 8px">${esc(nameOf(g.winner))} wins.</p><button class="sbtn go bigbtn" data-do="rematch">Rematch</button>`;
+  if (g.winner != null) return `<h4>Game over</h4><p style="margin:0 0 8px">${esc(nameOf(g.winner))} wins.${matchLine(g)}</p><button class="sbtn go bigbtn" data-do="rematch">${rematchLabel(g)}</button>`;
+  if (g.phase === "decide") { const ds = decideSeat(g); return `<h4>Who goes first?</h4><p style="margin:0;font-size:13px">${g.decide.mode === "coin" ? "Coin toss" : "Rock-paper-scissors"}: ${canAct(ds) ? "make your choice in the middle of the table." : `waiting for ${esc(nameOf(ds))}…`}</p>`; }
+  if (g.phase === "mulligan" && decideAnim(g)) return `<h4>Who goes first?</h4><p style="margin:0;font-size:13px">Revealing…</p>`;
   if (g.phase === "mulligan") {
     const who = g.p[g.first].mull == null ? g.first : other(g.first);
     if (!canAct(who)) return `<h4>Mulligan</h4><p style="margin:0">Waiting for ${esc(nameOf(who))} to keep or mulligan…</p>`;
@@ -1050,24 +1624,65 @@ function promptHtml(me) {
         : `<p style="margin:0 0 8px;font-size:12px;opacity:.8">Only you can see these. They stay where they are.</p><button class="sbtn go" data-do="pickdone">Done</button>`}`;
     }
     if (pk.kind === "removeplan") return `<h4>Remove a Plan</h4><p style="margin:0 0 8px;font-size:13px">Choose ${pk.n - pk.chosen.length} of ${esc(nameOf(pk.side))}'s Plans to Remove:</p><div class="acts">${pk.idx.filter(i => !pk.chosen.includes(i)).map(i => `<button class="sbtn sm" data-planpick="${i}">Stage ${STAGES[i]}</button>`).join("")}</div>`;
-    if (pk.kind === "reveal") return `<h4>Choose up to ${pk.op.k}</h4><div class="acts" style="margin-bottom:8px">${pk.cards.map(c => `<button class="sbtn sm ${pk.chosen.includes(c.u) ? "go" : ""}" data-revpick="${esc(c.u)}" ${matches(g, pk.owner, c, pk.op.what) ? "" : "disabled"} data-hover="${esc(c.id)}">${esc(CN(c.id).name)}</button>`).join("")}</div><button class="sbtn go" data-do="pickdone">Confirm</button>`;
+    if (pk.kind === "reveal") return `<h4>Choose up to ${pk.op.k}${pk.op.types ? ` (1 ${pk.op.types.join(" and 1 ")})` : ""}</h4><div class="acts" style="margin-bottom:8px">${pk.cards.map(c => `<button class="sbtn sm ${pk.chosen.includes(c.u) ? "go" : ""}" data-revpick="${esc(c.u)}" ${pk.chosen.includes(c.u) || revOk(g, pk, c) ? "" : "disabled"} data-hover="${esc(c.id)}">${esc(CN(c.id).name)}</button>`).join("")}</div><button class="sbtn go" data-do="pickdone">Confirm</button>`;
     const listed = pk.op.zone === "rest" || pk.op.zone === "hand";
     const ch = new Set(pk.chosen.map(refKey));
     const btns = listed ? `<div class="acts" style="margin-bottom:8px">${pk.cand.map(r => { const L = locate(g, r.u); return L ? `<button class="sbtn sm ${ch.has(refKey(r)) ? "go" : ""}" data-pickref="${esc(refKey(r))}" data-hover="${esc(L.card.id)}">${esc(CN(L.card.id).name)}</button>` : ""; }).join("")}</div>` : "";
     return `<h4>Choose ${pk.n} · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.label)}</p>${btns}<p style="margin:0 0 8px;font-size:12px;opacity:.8">${listed ? "Pick from the list" : "Click a highlighted card on the board"} (${pk.chosen.length}/${Math.min(pk.n, pk.cand.length)}).</p><div class="acts">${pk.chosen.length ? `<button class="sbtn go" data-do="pickdone">Confirm</button>` : ""}${pk.op.must ? "" : `<button class="sbtn" data-do="pickskip">Skip</button>`}</div>`;
   }
   if (g.phase === "discard") return canAct(act) ? `<h4>Hand limit</h4><p style="margin:0">Click cards in your hand to discard down to 10 (${g.p[act].hand.length} now).</p>` : `<h4>End of turn</h4><p style="margin:0">${esc(nameOf(act))} is discarding to 10.</p>`;
-  if (!canAct(act)) return `<h4>${esc(nameOf(act))}'s turn</h4><p style="margin:0">${g.ex && g.ex.cur && g.ex.cur.kind === "contact" ? "Contact in progress. You may flip your face-up Scenes for Inspo Boost." : "Waiting for your rival…"}</p>`;
+  if (g.phase === "exchange" && g.ex && g.ex.cur && g.ex.cur.kind === "contact" && !g.ex.after) return contactHtml();
+  if (!canAct(act)) return `<h4>${esc(nameOf(act))}'s turn</h4><p style="margin:0">Waiting for your rival…</p>`;
   if (g.phase === "main") return `<h4>Main Phase</h4><p style="margin:0 0 8px;font-size:13px">Tap a card in your hand to play it. You have <b>${harmony(g, act)}</b> Harmony.</p><button class="sbtn go bigbtn" data-do="toexchange">${g.turn <= 2 ? "End turn" : "Go to Contact"}</button>${g.turn <= 2 ? `<p style="margin:6px 0 0;font-size:11px;opacity:.75">No Contact Phase on each player's first turn.</p>` : ""}`;
   if (g.phase === "exchange" && g.ex && g.ex.cur) {
     const a = act, o = other(a), i = g.ex.cur.i, A = g.p[a].adv[colFor(g, a, i)], O = g.p[o].adv[colFor(g, o, i)];
-    if (g.ex.cur.kind === "contact" && !g.ex.after) return `<h4>Contact · column ${i + 1}</h4><div class="vs"><div class="p">${esc(CN(A.c.id).name)}<b>${inspOf(g, a, A)}</b></div><span>vs</span><div class="p">${esc(CN(O.c.id).name)}<b>${inspOf(g, o, O)}</b></div></div><p style="margin:0 0 8px;font-size:12px">Inspo Boost: click your face-up Scenes to flip them${SET.autoBoost ? " (matching boosts apply automatically)" : ""}. Turn player first, then the rival.</p><button class="sbtn go bigbtn" data-do="contact">Resolve Contact</button>`;
     if (g.ex.cur.kind === "solo") { const adv = canAdvance(g, a), dis = lowestPlan(g, o) >= 0;
-      return `<h4>Contact · column ${i + 1}</h4><p style="margin:0 0 8px;font-size:13px">${esc(CN(A.c.id).name)} is unopposed. Choose one:</p><div class="acts"><button class="sbtn go" data-do="advance" ${adv ? "" : "disabled"}>Advance Story</button><button class="sbtn" data-do="disrupt" ${dis ? "" : "disabled"}>Disrupt Plan</button>${!adv && !dis ? `<button class="sbtn" data-do="skipcol">Skip (neither possible)</button>` : ""}</div>${!adv && dis ? `<p style="font-size:12px;margin:6px 0 0;opacity:.8">Advancing is blocked by the rival's Stage ${STAGES[g.p[a].stage]} Plan.</p>` : ""}`; }
+      return `<h4>Contact · column ${i + 1}</h4><p style="margin:0 0 8px;font-size:13px">${esc(CN(A.c.id).name)} is unopposed. Choose one:</p><div class="acts"><button class="sbtn go" data-do="advance" ${adv ? "" : "disabled"}>Promote Story</button><button class="sbtn" data-do="disrupt" ${dis ? "" : "disabled"}>Intervene the Plan</button>${!adv && !dis ? `<button class="sbtn" data-do="skipcol">Skip (neither possible)</button>` : ""}</div>${!adv && dis ? `<p style="font-size:12px;margin:6px 0 0;opacity:.8">Promoting is blocked by the rival's Stage ${STAGES[g.p[a].stage]} Plan.</p>` : ""}`; }
     return `<p style="margin:0">Resolving effects…</p>`;
   }
   if (g.phase === "endready") return `<h4>End Phase</h4><button class="sbtn go bigbtn" data-do="endturn">End turn</button>`;
   return `<p style="margin:0">…</p>`;
+}
+/* Before the first turn: the coin toss or rock-paper-scissors, and its animated reveal (same for both players). */
+const RPS_ICON = {rock: "✊", paper: "✋", scissors: "✌️"};
+function decideHtml() {
+  const g = G, d = g.decide; if (!d) return "";
+  const anim = decideAnim(g);
+  if (g.phase !== "decide" && !anim) return "";
+  const me = viewSeat(), nm = s => esc(nameOf(s));
+  const el = anim ? Date.now() - d.ts : 0, ad = ms => `style="animation-delay:${ms - el}ms"`;
+  if (d.mode === "coin") {
+    if (d.flip && anim) return `<div class="decide"><div class="coin ${d.flip}" ${ad(0)} aria-hidden="true"><div class="face h">H</div><div class="face t">T</div></div><p class="dres" ${ad(2200)}>${nm(d.caller)} called ${d.call}. It's <b>${d.flip}</b>!<br>${nm(d.winner)} goes first.</p></div>`;
+    const ask = canAct(d.caller) && me === d.caller;
+    return `<div class="decide"><div class="coin still" aria-hidden="true"><div class="face h">H</div><div class="face t">T</div></div><h3>Coin toss for who goes first</h3>${ask ? `<p>${nm(d.caller)}, call it:</p><div class="acts"><button class="sbtn go" data-decide="heads">Heads</button><button class="sbtn go" data-decide="tails">Tails</button></div>` : `<p>Waiting for ${nm(d.caller)} to call it…</p>`}</div>`;
+  }
+  if (anim && d.last) {
+    const [a, b] = d.last;
+    return `<div class="decide"><div class="rps"><div class="hand"><span class="shake" ${ad(0)}>${RPS_ICON[a]}</span><small>${nm(0)}</small></div><b>vs</b><div class="hand"><span class="shake" ${ad(0)}>${RPS_ICON[b]}</span><small>${nm(1)}</small></div></div><p class="dres" ${ad(2200)}>${d.tie ? `Both picked ${a}. Go again!` : `${nm(d.winner)} wins and goes first.`}</p></div>`;
+  }
+  const mine = d.picks[me];
+  const ask = canAct(me) && !mine && decideSeat(g) === me || (NET && !mine);
+  return `<div class="decide"><h3>Rock-paper-scissors for who goes first</h3>${ask ? `<p>${nm(me)}, pick in secret:</p><div class="acts">${Object.keys(RPS_ICON).map(k => `<button class="sbtn rpsb" data-decide="${k}"><span>${RPS_ICON[k]}</span>${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>` : mine ? `<p>You picked ${RPS_ICON[mine]} ${mine}. Waiting for ${nm(other(me))}…</p>` : `<p>Waiting for ${nm(decideSeat(g))} to pick…</p>`}</div>`;
+}
+/* The Contact panel: both Characters' live Inspiration (boosts included), whose turn it is to boost, and how much the
+   other player boosted. */
+function contactHtml() {
+  const g = G, a = g.active, o = other(a), i = g.ex.cur.i, A = g.p[a].adv[colFor(g, a, i)], O = g.p[o].adv[colFor(g, o, i)];
+  if (!A || !O) return `<p style="margin:0">Resolving…</p>`;
+  const b = g.ex.boost || {stage: "active", flips: [0, 0]}, bs = boostSeat(g);
+  const amt = s => (s === a ? A : O).cmod || 0;
+  const scn = n => `${n} Scene${n === 1 ? "" : "s"}`;
+  const chip = s => b.flips[s] ? `<span class="bchip" title="Inspo Boost this Contact">${amt(s) >= 0 ? "+" : ""}${amt(s)} boost</span>` : "";
+  const head = `<h4>Contact · column ${i + 1}</h4><div class="vs"><div class="p">${esc(CN(A.c.id).name)}<b>${inspOf(g, a, A)}</b>${chip(a)}</div><span>vs</span><div class="p">${esc(CN(O.c.id).name)}<b>${inspOf(g, o, O)}</b>${chip(o)}</div></div>`;
+  if (bs == null || g.pick) return head + `<p style="margin:0;font-size:13px">Resolving effects…</p>`;
+  const r = other(bs), who = s => NET && s === NET.seat ? "You" : esc(nameOf(s));
+  const note = b.flips[r] ? `<p class="oppboost">${who(r)} boosted ${amt(r) >= 0 ? "+" : ""}${amt(r)} (${scn(b.flips[r])} flipped).</p>`
+    : bs === o ? `<p class="oppboost">${who(r)} didn't boost.</p>` : "";
+  if (!canAct(bs)) return head + note + `<p style="margin:0;font-size:13px">${esc(nameOf(bs))} is choosing Inspo Boosts…</p>`;
+  const can = boostable(g, bs), last = bs === o || g.p[o].empty || !boostable(g, o);
+  const label = last ? "Resolve Contact" : b.flips[bs] ? "Done boosting" : "No boost";
+  const help = can ? `Inspo Boost: click a highlighted face-up Scene to flip it (only Scenes that can boost ${esc(CN((bs === a ? A : O).c.id).name)}). Each boost applies right away.${bs === a && !last ? ` ${esc(nameOf(o))} boosts after you, and you can't add more once they start.` : ""}` : `You have no Inspo Boost that can boost ${esc(CN((bs === a ? A : O).c.id).name)}.`;
+  return head + note + `<p style="margin:0 0 8px;font-size:12px">${help}</p><button class="sbtn go bigbtn" data-do="contact">${label}</button>`;
 }
 function selActions() {
   if (!SEL || !G) return "";
@@ -1085,13 +1700,15 @@ function selActions() {
     more.push(b("plan", "Make a Plan"), b("rest", "Discard"), b("top", "Top of deck"), b("bottom", "Bottom of deck"));
   } else if (L.z === "adv") {
     const p = parse(L.card.id), gr = L.slot.item && parse(L.slot.item.id).grant;
-    if (p.tap.length || (gr && gr.tap.length)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped, "go bigbtn"));
+    if (p.tap.length || (gr && gr.tap.length) || (L.slot.gtap && L.slot.gtap.turn === g.turn)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped, "go bigbtn"));
     if (p.act.length) main.push(b("actab", "Use [Remove Treat] ability", !L.slot.tok.Treat, "go bigbtn"));
+    if (p.dact.length) main.push(b("dactab", "Use [Discard] ability", !g.p[L.s].hand.length, "go bigbtn"));
+    if (hasTok(L.slot, "Present")) main.push(b("unwrap", "Unwrap Present", g.phase === "over" || !!g.pick, "go bigbtn"));
     if (!main.length && freeOk()) hint = "Tap an empty slot on your side to move this Character.";
     more.push(b("plus", "+1 Insp"), b("minus", "−1 Insp"), b("treat", L.slot.tok.Treat ? "Remove Treat" : "Add Treat"), b("tap", L.slot.tapped ? "Untap" : "Tap"),
       b("left", "Move ◀"), b("right", "Move ▶"), b("hand", "Return to hand"), b("retire", "Retire"));
-  } else if (L.z === "item") more.push(b("rest", "Send to Rest"), b("hand", "Return to hand"));
-  else if (L.z === "scenes") { const p = parse(L.card.id); if (p.explore.length) main.push(b("explore", "Use [Explore]", L.card.f, "go bigbtn")); more.push(b("tap", L.card.t ? "Untap" : "Tap"), b("flip", L.card.f ? "Turn face-up" : "Turn face-down"), b("rest", "Send to Rest")); }
+  } else if (L.z === "item") more.push(b("rest", "Send to Retirement"), b("hand", "Return to hand"));
+  else if (L.z === "scenes") { const p = parse(L.card.id); if (p.explore.length) main.push(b("explore", "Use [Explore]", L.card.f, "go bigbtn")); more.push(b("tap", L.card.t ? "Untap" : "Tap"), b("flip", L.card.f ? "Turn face-up" : "Turn face-down"), b("rest", "Send to Retirement")); }
   else if (L.z === "rest") more.push(b("hand", "To hand"), b("bottom", "Bottom of deck"), c.type === "character" ? b("toadv", "Put in play") : "");
   if (!freeOk()) more.length = 0;
   if (!main.length && !more.length) return "";
@@ -1112,7 +1729,13 @@ function tapTargets() {
 function boardHtml() {
   const g = G, me = viewSeat(), opp = other(me);
   const pk = phaseKey(g);
-  const reveal = g.reveal && Date.now() - g.reveal.ts < 4500 ? `<div class="reveal"><div class="sc" style="--cw:110px">${art(g.reveal.id)}</div><div><b>${esc(nameOf(g.reveal.seat))} ${g.reveal.pre ? "revealed a Pre-plan" : "played"}</b><div style="font-family:var(--f-display);font-size:18px">${esc(CN(g.reveal.id).name)}</div><p>${esc(txt(CN(g.reveal.id)))}</p></div></div>` : "";
+  const rv = g.reveal, rvHead = !rv ? "" : rv.kind === "pre" || rv.pre ? `${esc(nameOf(rv.seat))}'s Stage ${STAGES[rv.stage || 0]} Plan was Intervened: Pre-plan!`
+    : rv.kind === "plan" ? `${esc(nameOf(rv.seat))}'s Stage ${STAGES[rv.stage || 0]} Plan was Intervened. It goes back to their hand.`
+    : rv.kind === "preblocked" ? `${esc(nameOf(rv.seat))}'s Stage ${STAGES[rv.stage || 0]} Plan was Intervened. Its Pre-plan was blocked; it goes to the Retirement Area.`
+    : rv.kind === "removed" ? `${esc(nameOf(rv.seat))}'s Stage ${STAGES[rv.stage || 0]} Plan was Removed`
+    : rv.kind === "hand" ? `${esc(nameOf(rv.seat))} revealed a card from their hand`
+    : rv.kind === "top" ? `${esc(nameOf(rv.seat))} revealed the top card` : `${esc(nameOf(rv.seat))} played`;
+  const reveal = rv && Date.now() - rv.ts < REVEAL_MS ? `<div class="reveal" role="status"><div class="sc" style="--cw:110px">${art(rv.id)}</div><div><b>${rvHead}</b><div style="font-family:var(--f-display);font-size:18px">${esc(CN(rv.id).name)}</div><p>${esc(txt(CN(rv.id)))}</p></div></div>` : "";
   const roomInfo = NET ? ` · Room <b class="mono">${esc(NET.code)}</b>` : g.goldfish ? " · Practice" : " · Solo";
   const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
@@ -1127,9 +1750,11 @@ function boardHtml() {
         <span class="harm" title="Untapped Scenes you can spend">Harmony <b>${harmony(g, me)}</b></span><span class="harm opp-h">Rival <b>${harmony(g, opp)}</b></span></div>
       ${sideHtml(me, false)}
       ${reveal}
-      ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p><div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">Rematch</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
+      ${decideHtml()}
+      ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
-    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() ? g.p[me].hand.map(c => cardHtml(c, me, {face: false})).join("") : g.p[me].hand.map(c => cardHtml(c, me, {drag: true, cls: g.phase === "discard" && g.active === me ? "drop-ok" : ""})).join("")}</div>
+    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? g.p[me].hand.map(c => cardHtml(c, me, {face: false})).join("") : g.p[me].hand.map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
+        return cardHtml(c, me, {drag: true, cls: (g.phase === "discard" && g.active === me ? "drop-ok" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
     <aside class="sim-side">${railHtml()}</aside>
     ${g.tut && TUT ? tutHtml() : ""}
     ${covered() ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
@@ -1154,7 +1779,8 @@ function render() {
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) el.animate([{translate: `${dx}px ${dy}px`}, {translate: "0 0"}], {duration: 260, easing: "cubic-bezier(.2,.8,.2,1)"});
     });
   }
-  if (G.reveal && Date.now() - G.reveal.ts < 4500) { clearTimeout(render.rt); render.rt = setTimeout(render, 4600 - (Date.now() - G.reveal.ts)); }
+  if (decideAnim(G)) { clearTimeout(render.dt); render.dt = setTimeout(render, DECIDE_MS + 100 - (Date.now() - G.decide.ts)); }
+  if (G.reveal && Date.now() - G.reveal.ts < REVEAL_MS) { clearTimeout(render.rt); render.rt = setTimeout(render, REVEAL_MS + 100 - (Date.now() - G.reveal.ts)); }
 }
 
 /* ================= Lobby ================= */
@@ -1176,6 +1802,26 @@ function deckCheck(d) {
   if (n(d.main) < 10) return "That deck's Main Deck is too small to play.";
   return null;
 }
+/* Best of three: the score line and what the rematch button starts. */
+function matchLine(g) {
+  const m = g.match; if (!m) return "";
+  const done = matchOver(g);
+  return ` ${done ? `<b>${esc(nameOf(m.wins[0] > m.wins[1] ? 0 : 1))} wins the match</b>` : `Game ${m.game} of ${m.bo}`}: ${esc(nameOf(0))} ${m.wins[0]}–${m.wins[1]} ${esc(nameOf(1))}.`;
+}
+function rematchLabel(g) { return g.match ? (matchOver(g) ? "New match" : `Game ${g.match.game + 1} (${esc(nameOf(other(g.winner)))} goes first)`) : "Rematch"; }
+/* Lobby choices for who goes first and the match length. */
+function firstSel(id, v, online) {
+  v = v || "coin";
+  const o = [["coin", "Coin toss"], ["rps", "Rock-paper-scissors"]].concat(online ? [["r", "Random"], ["0", "Me (host)"], ["1", "My friend"]] : [["r", "Random"], ["0", "Me"], ["1", "Opponent"]]);
+  return `<select id="${id}">${o.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+}
+function boSel(id, v) { return `<select id="${id}"><option value="1">Single game</option><option value="3" ${v === "3" ? "selected" : ""}>Best of three (loser goes first next game)</option></select>`; }
+function firstOpts(fv, bo) {
+  fv = fv || "coin";
+  const decide = fv === "coin" || fv === "rps" ? fv : null;
+  const first = fv === "0" || fv === "1" ? +fv : Math.random() < .5 ? 0 : 1;
+  return {first, decide, match: bo === "3" ? {bo: 3, wins: [0, 0], game: 1, decide} : null};
+}
 function lobbyHtml() {
   const opts = deckOptions();
   const sel = (id, v) => `<select id="${id}">${opts.map(o => `<option value="${esc(o.id)}" ${o.id === v ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
@@ -1186,6 +1832,7 @@ function lobbyHtml() {
     const status = NET.seat === 0 ? (s1 ? `<b>${esc(s1.name)}</b> joined with ${esc((s1.deck || {}).name || "a deck")}.` : "Waiting for your friend to join…") : `Joined <b>${esc((s0 || {}).name || "your friend")}</b>'s room.`;
     return `<div class="head"><div><h1>Online table</h1><p>${NET.seat === 0 ? "Send this room code to your friend. They open Play on the MLPTCG site or app, enter it under <b>Join with a code</b>, and press Join. Keep this page open while you play." : "Connected. The host starts the game."}</p></div></div>
       <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${status}</p>
+      ${NET.seat === 0 ? `<div class="form" style="margin-top:10px"><label>Who goes first${firstSel("l-nfirst", LOBBY.first, true)}</label><label>Match${boSel("l-nbo", LOBBY.bo)}</label></div>` : ""}
       ${NET.seat === 0 ? `<div class="btnrow"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
   }
   return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Contact Phase, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
@@ -1196,7 +1843,8 @@ function lobbyHtml() {
         <div class="form"><label>Your deck${sel("l-deck", LOBBY.deck)}</label>
           <label>Opponent<select id="l-mode"><option value="goldfish">No opponent (practice draws and combos)</option><option value="both" ${LOBBY.mode === "both" ? "selected" : ""}>Play both sides (hot-seat)</option></select></label>
           <label id="l-odeck-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Opponent deck${sel("l-odeck", LOBBY.odeck)}</label>
-          <label>Who goes first<select id="l-first"><option value="r">Random (rock-paper-scissors)</option><option value="0">Me</option><option value="1">Opponent</option></select></label>
+          <label id="l-first-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Who goes first${firstSel("l-first", LOBBY.first)}</label>
+          <label id="l-bo-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Match${boSel("l-bo", LOBBY.bo)}</label>
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
       <div class="pane"><h2>Play a friend online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: create a room and send your friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
@@ -1208,7 +1856,6 @@ function lobbyHtml() {
       <div class="pane"><h2>Harmony payment</h2><p>How Scenes get tapped when you play a card.</p>
         <div class="seg" id="l-pay"><button data-v="auto" aria-pressed="${SET.autoPay}">Automatic</button><button data-v="manual" aria-pressed="${!SET.autoPay}">Manual (I tap Scenes)</button></div>
         <p style="margin-top:10px;font-size:13px">Automatic taps face-down Scenes first so face-up ones stay ready for Inspo Boost. Manual asks you to click the Scenes yourself before the card resolves.</p>
-        <label class="check" style="margin-top:6px"><input type="checkbox" id="l-boost" ${SET.autoBoost ? "checked" : ""}> Apply Inspo Boost effects automatically</label>
         <label class="check" style="margin-top:6px"><input type="checkbox" id="l-anim" ${SET.anim ? "checked" : ""}> Card animations</label></div>
     </div>`;
 }
@@ -1217,23 +1864,26 @@ function bindLobby() {
   const opt = id => deckOptions().find(o => o.id === id);
   const on = (id, ev, fn) => { const el = $("#" + id); if (el) el.addEventListener(ev, fn); };
   on("l-settings", "click", openSettings);
-  on("l-mode", "change", e => { LOBBY.mode = e.target.value; $("#l-odeck-l").hidden = e.target.value !== "both"; });
+  on("l-mode", "change", e => { LOBBY.mode = e.target.value; ["#l-odeck-l", "#l-first-l", "#l-bo-l"].forEach(q => $(q).hidden = e.target.value !== "both"); });
+  on("l-first", "change", e => LOBBY.first = e.target.value);
+  on("l-bo", "change", e => LOBBY.bo = e.target.value);
+  on("l-nfirst", "change", e => LOBBY.first = e.target.value);
+  on("l-nbo", "change", e => LOBBY.bo = e.target.value);
   on("l-deck", "change", e => LOBBY.deck = e.target.value);
   on("l-odeck", "change", e => LOBBY.odeck = e.target.value);
   on("l-ndeck", "change", e => LOBBY.ndeck = e.target.value);
   segBind($("#l-pay"), v => { SET.autoPay = v === "auto"; saveSet(); });
-  on("l-boost", "change", e => { SET.autoBoost = e.target.checked; saveSet(); });
   on("l-anim", "change", e => { SET.anim = e.target.checked; saveSet(); });
   on("l-resume", "click", () => { G = lsGet("hdl-sim-game", null); HIST = []; render(); });
   on("l-solo", "click", () => {
     const o1 = opt($("#l-deck").value), d1 = o1 && o1.deck(); const err = deckCheck(d1); if (err) { $("#l-err").textContent = err; return; }
     const both = $("#l-mode").value === "both"; let d2 = null;
     if (both) { const o2 = opt($("#l-odeck").value); d2 = o2 && o2.deck(); const e2 = deckCheck(d2); if (e2) { $("#l-err").textContent = "Opponent: " + e2; return; } }
-    const fv = $("#l-first").value, first = fv === "r" ? (Math.random() < .5 ? 0 : 1) : +fv;
+    const fo = firstOpts(LOBBY.first, LOBBY.bo);
     const me = H.S.me ? H.S.me.username : (SET.name || "Player 1");
     gate(() => {
       webLandscape();
-      G = setupGame([d1, d2], [me, both ? "Player 2" : "Practice dummy"], {first: both ? first : 0, goldfish: !both});
+      G = setupGame([d1, d2], [me, both ? "Player 2" : "Practice dummy"], both ? fo : {first: 0, goldfish: true});
       if (!both) { G.p[1].mull = false; }
       HIST = []; VIEW = 0; SEL = null; afterChange();
     });
@@ -1306,11 +1956,11 @@ async function startNetGame() {
   if (!NET || NET.starting) return; const s = NET.seats || []; if (!s[0] || !s[1]) return;
   if (NET.p2p) {
     if (NET.seat !== 0) return;
-    G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1, sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
+    G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...firstOpts(LOBBY.first, LOBBY.bo, true), sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
     NET.version++; HIST = []; SEL = null; webLandscape(); p2pBroadcast(); render(); return;
   }
   NET.starting = true;
-  const g = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1, sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
+  const g = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...firstOpts(LOBBY.first, LOBBY.bo, true), sleeves: [SET.sleeve === "custom" ? "berry" : SET.sleeve, "teal"]});
   const r = await net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: g});
   if (r.status === 200) { G = g; NET.version = r.json.version; render(); } else { NET.starting = false; if (r.status !== 409) toast(r.json.error || "Couldn't start; try again."); }
 }
@@ -1334,7 +1984,6 @@ function openSettings() {
     <div class="setrow"><b>Card sleeves</b>${sw("sleeve", SLEEVES, SET.sleeve, "sleeves")}</div>
     <div class="setrow"><b>Card size</b><input type="range" id="st-size" min="0.8" max="1.3" step="0.05" value="${SET.size}" style="width:100%"></div>
     <div class="setrow"><b>Harmony payment</b><div class="seg" id="st-pay"><button data-v="auto" aria-pressed="${SET.autoPay}">Automatic</button><button data-v="manual" aria-pressed="${!SET.autoPay}">Manual</button></div></div>
-    <label class="check"><input type="checkbox" id="st-boost" ${SET.autoBoost ? "checked" : ""}> Apply Inspo Boost automatically</label><br>
     <label class="check"><input type="checkbox" id="st-follow" ${SET.follow ? "checked" : ""}> Hot-seat: turn the board to whoever is acting</label><br>
     <label class="check"><input type="checkbox" id="st-anim" ${SET.anim ? "checked" : ""}> Card animations</label><br>
     <label class="check"><input type="checkbox" id="st-sandbox" ${SET.sandbox ? "checked" : ""}> Sandbox tools: draw, search and move cards by hand at any time (games on this device only)</label>
@@ -1355,7 +2004,6 @@ function openSettings() {
   }));
   $("#st-size").addEventListener("input", e => { SET.size = +e.target.value; saveSet(); render(); });
   $("#st-pay").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; SET.autoPay = b.dataset.v === "auto"; saveSet(); $$("#st-pay button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
-  $("#st-boost").addEventListener("change", e => { SET.autoBoost = e.target.checked; saveSet(); });
   $("#st-follow").addEventListener("change", e => { SET.follow = e.target.checked; saveSet(); render(); });
   $("#st-anim").addEventListener("change", e => { SET.anim = e.target.checked; saveSet(); });
   $("#st-sandbox").addEventListener("change", e => { SET.sandbox = e.target.checked; saveSet(); render(); });
@@ -1378,7 +2026,7 @@ function moveTo(g, u, seat, where) {
   const P = g.p[seat], nm = CN(d.card.id).name;
   if (d.from.z === "adv" && where !== "adv") { /* leaving play: Treats vanish, Farewell only on Retire */ }
   if (where === "hand") { P.hand.push(d.card); log(g, seat, `${nm} → hand.`); }
-  else if (where === "rest") { P.rest.push(d.card); log(g, seat, `${nm} → Rest Zone.`); if (d.from.z === "adv") queue(g, d.from.s, d.card, "farewell"); }
+  else if (where === "rest") { P.rest.push(d.card); log(g, seat, `${nm} → Retirement Area.`); if (d.from.z === "adv") queue(g, d.from.s, d.card, "farewell"); }
   else if (where === "top") { P.main.push(d.card); log(g, seat, `Put a card on top of the deck.`); }
   else if (where === "bottom") { P.main.unshift(d.card); log(g, seat, `Put a card on the bottom of the deck.`); }
   else if (where === "plan") { let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; } if (i < 0) { P.hand.push(d.card); return "Every Stage already has a Plan."; } P.plans[i] = d.card; log(g, seat, `Made a Plan on Stage ${STAGES[i]}.`); }
@@ -1393,7 +2041,7 @@ function onDrop(u, target) {
     if (seat !== L.s) { toast("Play cards on your own side."); return; }
     if (L.z === "hand") { if (g.active !== seat || g.phase !== "main") { toast("You can play cards in your Main Phase."); return; } commit(gg => playCard(gg, seat, u, +col)); return; }
     if (!freeOk()) { toast(FREE_MSG); return; }
-    if (L.z === "adv" && !g.p[seat].adv[+col]) { commit(gg => { const P = gg.p[seat]; const sl = P.adv[L.col]; P.adv[L.col] = null; P.adv[+col] = sl; log(gg, seat, `${CN(sl.c.id).name} moved.`); }); return; }
+    if (L.z === "adv" && !g.p[seat].adv[+col]) { commit(gg => { const P = gg.p[seat]; const sl = P.adv[L.col]; P.adv[L.col] = null; P.adv[+col] = sl; log(gg, seat, `${CN(sl.c.id).name} moved.`); movedSlot(gg, seat, sl); }); return; }
     if ((L.z === "rest" || L.z === "res") && CN(L.card.id).type === "character" && !g.p[seat].adv[+col]) { commit(gg => { const d = detach(gg, u); gg.p[seat].adv[+col] = newSlot(d.card); log(gg, seat, `${CN(d.card.id).name} put into play.`); }); return; }
     return;
   }
@@ -1426,11 +2074,11 @@ function onCardClick(el) {
     return;
   }
   if (g.phase === "discard" && L && L.z === "hand" && L.s === g.active && canAct(L.s)) {
-    commit(gg => { moveTo(gg, u, L.s, "rest"); if (gg.p[gg.active].hand.length <= 10) { gg.phase = "main"; endTurn(gg); } }); return;
+    commit(gg => { const id = L.card.id; moveTo(gg, u, L.s, "rest"); fire(gg, "discard", {seat: L.s, id}); if (gg.p[gg.active].hand.length <= 10) { gg.phase = "main"; endTurn(gg); } }); return;
   }
   // Inspo Boost: flip a face-up Scene during a Contact
-  if (g.phase === "exchange" && g.ex && g.ex.cur && g.ex.cur.kind === "contact" && !g.ex.after && L && L.z === "scenes" && !L.card.f && canAct(L.s)) {
-    commit(gg => { const sc = gg.p[L.s].scenes.find(x => x.u === u); sc.f = true; log(gg, L.s, `${gg.p[L.s].name} flipped ${CN(sc.id).name} for an Inspo Boost.`); if (SET.autoBoost) queue(gg, L.s, sc, "boost"); });
+  if (g.phase === "exchange" && g.ex && g.ex.cur && g.ex.cur.kind === "contact" && !g.ex.after && !g.pick && L && L.z === "scenes" && !L.card.f && canAct(L.s)) {
+    commit(gg => flipBoost(gg, L.s, u));
     return;
   }
   if (L && L.z === "plan") return;
@@ -1453,16 +2101,17 @@ function onSel(a) {
     hand: gg => moveTo(gg, u, L.s, "hand"),
     retire: gg => { retireSlot(gg, L.s, L.col, "effect"); },
     tap: gg => { const l = locate(gg, u); if (l.z === "adv") l.slot.tapped = !l.slot.tapped; else if (l.z === "scenes") l.card.t = !l.card.t; },
-    flip: gg => { const l = locate(gg, u); l.card.f = !l.card.f; },
+    flip: gg => { const l = locate(gg, u); l.card.f = !l.card.f; if (!l.card.f) gg.p[l.s].upTurn = gg.turn; },
     plus: gg => { locate(gg, u).slot.mod++; }, minus: gg => { locate(gg, u).slot.mod--; },
-    treat: gg => { const sl = locate(gg, u).slot; if (sl.tok.Treat) delete sl.tok.Treat; else sl.tok.Treat = 1; },
-    left: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col - 1; if (to < 0 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; },
-    right: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col + 1; if (to > 2 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; },
-    tapab: gg => tapAbility(gg, L.s, L.col, "tap"), actab: gg => tapAbility(gg, L.s, L.col, "act"),
+    treat: gg => { const l = locate(gg, u); if (l.slot.tok.Treat) removeTreat(gg, l.s, l.slot, l.s); else putTok(gg, l.s, l.slot, "Treat", l.s); },
+    unwrap: gg => { const l = locate(gg, u); unwrap(gg, l.s, l.slot); },
+    left: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col - 1; if (to < 0 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; movedSlot(gg, l.s, P.adv[to]); },
+    right: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col + 1; if (to > 2 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; movedSlot(gg, l.s, P.adv[to]); },
+    tapab: gg => tapAbility(gg, L.s, L.col, "tap"), actab: gg => tapAbility(gg, L.s, L.col, "act"), dactab: gg => tapAbility(gg, L.s, L.col, "dact"),
     explore: gg => { const l = locate(gg, u); l.card.f = true; log(gg, l.s, `Used [Explore] on ${CN(l.card.id).name}.`); queue(gg, l.s, l.card, "explore"); },
     toadv: gg => { const P = gg.p[L.s], col = P.adv.findIndex(x => !x); if (col < 0) return "All slots are full."; const d = detach(gg, u); P.adv[col] = newSlot(d.card); }
   };
-  if (!["play", "tapab", "actab", "explore"].includes(a) && !freeOk()) { toast(FREE_MSG); return; }
+  if (!["play", "tapab", "actab", "dactab", "explore", "unwrap"].includes(a) && !freeOk()) { toast(FREE_MSG); return; }
   if (map[a]) { if (["rest", "hand", "retire", "plan", "top", "bottom", "toadv", "play"].includes(a)) SEL = null; commit(map[a]); }
 }
 function onTool(t) {
@@ -1477,11 +2126,11 @@ function onTool(t) {
   if (t === "undo" && HIST.length) { G = JSON.parse(HIST.pop()); afterChange(); }
   if (t === "concede") openModal(`<h2 style="font-size:18px">Concede this game?</h2><div class="btnrow"><button class="btn" data-close>Keep playing</button><button class="btn primary" id="m-conc">Concede</button></div>`), $("#m-conc").onclick = () => { closeLayer(); commit(gg => setWinner(gg, other(me), `${gg.p[me].name} conceded`)); };
   if (t === "search") pickModal("Your Main Deck (shuffled after you take a card)", P.main.slice().sort((a, b) => H.cmpCards(a.id, b.id)), me,
-    [{k: "hand", label: "To hand", fn: (gg, u) => { moveTo(gg, u, me, "hand"); shuffle(gg.p[me].main); }}, {k: "rest", label: "To Rest", fn: (gg, u) => { moveTo(gg, u, me, "rest"); shuffle(gg.p[me].main); }}]);
+    [{k: "hand", label: "To hand", fn: (gg, u) => { moveTo(gg, u, me, "hand"); shuffle(gg.p[me].main); }}, {k: "rest", label: "To Retirement", fn: (gg, u) => { moveTo(gg, u, me, "rest"); shuffle(gg.p[me].main); }}]);
   if (t === "look") {
     openModal(`<h2 style="font-size:18px">Look at the top cards</h2><label class="field">How many<input type="number" id="m-n" min="1" max="20" value="3"></label><div class="btnrow" style="margin-top:10px"><button class="btn" data-close>Cancel</button><button class="btn primary" id="m-look">Look</button></div>`);
     $("#m-look").onclick = () => { const n = Math.max(1, Math.min(20, +$("#m-n").value || 3)); const top = P.main.slice(-n).reverse();
-      pickModal(`Top ${n} of your deck (first = top)`, top, me, [{k: "hand", label: "Hand", fn: (gg, u) => moveTo(gg, u, me, "hand")}, {k: "rest", label: "Rest", fn: (gg, u) => moveTo(gg, u, me, "rest")}, {k: "bottom", label: "Bottom", fn: (gg, u) => moveTo(gg, u, me, "bottom")}]); };
+      pickModal(`Top ${n} of your deck (first = top)`, top, me, [{k: "hand", label: "Hand", fn: (gg, u) => moveTo(gg, u, me, "hand")}, {k: "rest", label: "Retirement", fn: (gg, u) => moveTo(gg, u, me, "rest")}, {k: "bottom", label: "Bottom", fn: (gg, u) => moveTo(gg, u, me, "bottom")}]); };
   }
 }
 function onDo(a) {
@@ -1491,24 +2140,29 @@ function onDo(a) {
   if (a === "menu") { openMenu(); return; }
   if (a === "reconnect") { p2pReconnect(); return; }
   if (a === "undo") { onTool("undo"); return; }
-  if (a === "zoom") { if (PREVIEW) openModal(`<div class="zoomcard">${art(PREVIEW)}</div><div class="btnrow" style="justify-content:center"><button class="btn primary" data-close>Close</button></div>`); return; }
+  if (a === "zoom") { if (PREVIEW) openModal(`<div class="zoomcard ${isLand(PREVIEW) ? "land" : ""}">${isLand(PREVIEW) && CN(PREVIEW).img ? `<img src="${esc(CN(PREVIEW).img)}" alt="${esc(CN(PREVIEW).name)}">` : art(PREVIEW)}</div><div class="btnrow" style="justify-content:center"><button class="btn primary" data-close>Close</button></div>`); return; }
   if (a === "tutnext") { tutNext(); return; }
   if (a === "tutend") { finishTutorial(); return; }
   if (a === "flip") { VIEW = other(viewSeat()); SET.follow = false; saveSet(); render(); return; }
   if (a === "showhand") { SEEN = viewSeat(); SEL = null; PREVIEW = null; PREVIEW_U = null; render(); return; }
   if (a === "rematch") {
-    if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
-    if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {first: Math.random() < .5 ? 0 : 1}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
+    if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
+    if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
     const d = [0, 1].map(s => g.p[s].empty ? null : rebuildDeck(g.p[s]));
-    G = setupGame(d, [g.p[0].name, g.p[1].name], {first: g.goldfish ? 0 : (Math.random() < .5 ? 0 : 1), goldfish: g.goldfish}); if (G.goldfish) G.p[1].mull = false; HIST = []; afterChange(); return;
+    G = setupGame(d, [g.p[0].name, g.p[1].name], g.goldfish ? {first: 0, goldfish: true} : nextGameOpts(g)); if (G.goldfish) G.p[1].mull = false; HIST = []; afterChange(); return;
   }
   const m = {
     keep: gg => mulligan(gg, gg.p[gg.first].mull == null ? gg.first : other(gg.first), false),
     mull: gg => mulligan(gg, gg.p[gg.first].mull == null ? gg.first : other(gg.first), true),
     toexchange: gg => startExchange(gg),
-    contact: gg => resolveContact(gg),
+    contact: gg => boostDone(gg),
     advance: gg => { const e = advanceStory(gg, gg.active); if (e) return e; gg.ex.after = true; },
-    disrupt: gg => { const e = disruptPlan(gg, gg.active); if (e) return e; gg.ex.after = true; },
+    disrupt: gg => {
+      const a = gg.active, A = gg.p[a].adv[colFor(gg, a, gg.ex.cur.i)];
+      const e = disruptPlan(gg, a); if (e) return e;
+      if (A) fire(gg, "intervene", {seat: a, u: A.c.u});
+      gg.ex.after = true;
+    },
     skipcol: gg => { nextColumn(gg); },
     endturn: gg => endTurn(gg),
     manualdone: gg => finishPick(gg),
@@ -1579,6 +2233,8 @@ document.addEventListener("click", e => {
   const tb = e.target.closest("[data-tool]"); if (tb) { onTool(tb.dataset.tool); return; }
   const ab = e.target.closest("[data-abil]");
   if (ab) { const [k, s, col] = ab.dataset.abil.split(":"); commit(gg => tapAbility(gg, +s, +col, k)); return; }
+  const dz = e.target.closest("[data-decide]");
+  if (dz) { const v = dz.dataset.decide, seat = viewSeat(); commit(gg => decideAct(gg, seat, v)); return; }
   const chz = e.target.closest("[data-choose]");
   if (chz) { const i = +chz.dataset.choose; commit(gg => { const pk = gg.pick, en = gg.q[0]; if (!pk || pk.kind !== "choose" || !en) return; const op = en.ops[en.i]; gg.pick = null; en.ops.splice(en.i + 1, 0, ...op.options[i].ops); log(gg, pk.owner, `Chose: ${op.options[i].label}.`); en.i++; runQueue(gg); }); return; }
   const pr = e.target.closest("[data-pickref]");
@@ -1586,14 +2242,15 @@ document.addEventListener("click", e => {
   const pp = e.target.closest("[data-planpick]");
   if (pp) { commit(gg => { const pk = gg.pick, i = +pp.dataset.planpick; if (!pk || !canAct(pk.owner) || !pk.idx.includes(i) || pk.chosen.includes(i)) return;
     pk.chosen.push(i);
-    if (pk.kind === "removeplan") { disruptPlan(gg, pk.owner, i); if (pk.chosen.length >= pk.n) finishPick(gg); } }); return; }
+    if (pk.kind === "removeplan") { disruptPlan(gg, pk.owner, i, true); if (pk.chosen.length >= pk.n) finishPick(gg); } }); return; }
   const rp = e.target.closest("[data-revpick]");
-  if (rp) { commit(gg => { const pk = gg.pick; if (!pk) return; const u = rp.dataset.revpick; const i = pk.chosen.indexOf(u); if (i >= 0) pk.chosen.splice(i, 1); else if (pk.chosen.length < pk.op.k) pk.chosen.push(u); }); return; }
+  if (rp) { commit(gg => { const pk = gg.pick; if (!pk) return; const u = rp.dataset.revpick; const i = pk.chosen.indexOf(u); if (i >= 0) pk.chosen.splice(i, 1); else { const c = pk.cards.find(x => x.u === u); if (c && pk.chosen.length < pk.op.k && revOk(gg, pk, c)) pk.chosen.push(u); } }); return; }
   const pile = e.target.closest("[data-pile]");
   if (pile) {
     const [z, s] = pile.dataset.pile.split(":"); const seat = +s; const P = G.p[seat];
-    if (z === "rest") pickModal(`${P.name}'s Rest Zone`, P.rest.slice().reverse(), seat, canAct(seat) ? [{k: "hand", label: "To hand", fn: (gg, u) => moveTo(gg, u, seat, "hand")}, {k: "bottom", label: "Bottom", fn: (gg, u) => moveTo(gg, u, seat, "bottom")}] : []);
-    else if (z === "main" && canAct(seat)) commit(gg => { if (gg.active === seat && gg.phase === "main") { draw(gg, seat, 1); log(gg, seat, "Drew 1 card."); } else return "Use Tools → Draw 1 to draw outside your Main Phase."; });
+    // Moving cards out of the Retirement Area by hand is only for practice, Sandbox tools, or a "Resolve by hand" prompt.
+    if (z === "rest") pickModal(`${P.name}'s Retirement Area`, P.rest.slice().reverse(), seat, canAct(seat) && freeOk() ? [{k: "hand", label: "To hand", fn: (gg, u) => moveTo(gg, u, seat, "hand")}, {k: "bottom", label: "Bottom", fn: (gg, u) => moveTo(gg, u, seat, "bottom")}] : []);
+    else if (z === "main" && canAct(seat) && freeOk()) commit(gg => { draw(gg, seat, 1); log(gg, seat, "Drew 1 card."); });
     return;
   }
   const card = e.target.closest("[data-u]");
@@ -1651,9 +2308,9 @@ const TUT_STEPS = [
   {t: "Pick a card to play", pos: "right", b: "Your hand is along the bottom. Swipe sideways to scroll it.", hl: g => g.tutCheap ? `.sim-hand [data-u="${g.tutCheap}"]` : ".sim-hand", wait: g => { const L = SEL && locate(g, SEL); return !!(L && L.z === "hand" && CN(L.card.id).type === "character"); }, doText: "Tap the glowing Character in your hand."},
   {t: "Play it", b: "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
   {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes"},
-  {t: "Your Story", pos: "right", b: "These four cards are your Story. Move through all four Stages to win. The small face-down cards are Plans: they block your rival from advancing until they're disrupted.", hl: ".side.me .story"},
+  {t: "Your Story", pos: "right", b: "These four cards are your Story. Your Main Character stands on the Stage it has reached; get through all four to win. The face-down cards tucked under them are Plans: they block your rival from promoting until they're Intervened.", hl: ".side.me .story"},
   {t: "The next-step button", pos: "left", b: "The big button on the right always does the next step of your turn: Go to Contact, Resolve Contact, End turn and so on.", hl: ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the big button to end this turn."},
-  {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Advances your Story or Disrupts a Plan.", hl: ".midline"},
+  {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Promotes your Story or Intervenes a Plan (the Plan is revealed to both players).", hl: ".midline"},
   {t: "Menu and Undo", pos: "left", b: "☰ Menu holds the extras: draw, search your deck, shuffle, flip a coin, table and sleeve styles, concede, and this tutorial. In solo games ↶ Undo takes back your last move.", hl: "[data-do=menu], [data-do=undo]"},
   {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else shows up on the right with the card text.", final: true}
 ];
@@ -1717,7 +2374,7 @@ window.HDLSim = {
   tutorial() { SHOWN = true; startTutorial(null, true); },
   _state: () => G, _parse: parse, _commit: commit,
   _tut: () => TUT, _tutDone: tutDone,
-  _t: {setupGame, mulligan, playCard, queue, runQueue, finishPick, resolvePick, retireSlot, disruptPlan, advanceStory, tapAbility, settle, newSlot, mkCard, inspOf, costOf, candidates, matches, countIn, onlyUseOk, setG: g => { G = g; }}
+  _t: {setupGame, mulligan, playCard, queue, runQueue, finishPick, resolvePick, retireSlot, disruptPlan, advanceStory, tapAbility, settle, newSlot, mkCard, inspOf, costOf, candidates, matches, countIn, onlyUseOk, setWinner, nextGameOpts, decideAct, revOk, flipBoost, boostFits, eventNeeds, colFor, fire, endTurn, setG: g => { G = g; }}
 };
 loadCustom().then(() => { if (SHOWN) render(); });
 if (location.hash === "#play") window.HDLSim.show();

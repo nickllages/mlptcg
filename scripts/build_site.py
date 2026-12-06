@@ -20,7 +20,7 @@ FILES = ["index.html", "cloud.js", "app.js", "styles.css", "sim.js", "sim.css", 
 DIRS = ["icons", "sprites", "vendor"]
 GRADLE = os.path.join(ROOT, "mobile", "android", "app", "build.gradle")
 # Not part of app updates: the apps keep their own service-worker stub, and these are only for GitHub.
-NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattributes"}
+NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattributes", "MLPTCG-Setup.exe"}
 TEXT = (".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".svg", ".md")
 
 
@@ -80,6 +80,13 @@ def main():
         shutil.copytree(os.path.join(WEB, d), os.path.join(OUT, d))
     with open(os.path.join(OUT, "data.js"), "w", encoding="utf-8") as f:
         f.write(data_js())
+    # The Windows installer offered on the Download page (built from installer/ with Windows' own C# compiler).
+    if sys.platform == "win32":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import build_installer
+        shutil.copy2(build_installer.build(), os.path.join(OUT, "MLPTCG-Setup.exe"))
+    else:
+        print("Not on Windows: the site is built without MLPTCG-Setup.exe")
     open(os.path.join(OUT, ".nojekyll"), "w").close()
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as f:
         f.write("# MLPTCG (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "

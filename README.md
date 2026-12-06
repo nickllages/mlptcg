@@ -8,7 +8,11 @@ A deck builder, card database, tournament decklist browser, per-archetype card c
 
 ## Download and set up (Windows)
 
-Running it on your PC adds the AI assistant and works offline. The website's **Download** page has these same steps.
+Running it on your PC adds the AI assistant and works offline.
+
+**Easiest: the installer.** Download **[MLPTCG-Setup.exe](https://nickllages.github.io/mlptcg-site/MLPTCG-Setup.exe)** from the website's Download page and open it. It installs for your Windows user (no administrator needed), downloads a private copy of Python from python.org (checked against a fixed SHA-256) and the latest MLPTCG from GitHub, lets you pick a Desktop shortcut, starting with Windows and the optional AI assistant, and adds MLPTCG to Installed apps with an uninstaller. Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**. Its source is [installer/MLPTCGSetup.cs](installer/MLPTCGSetup.cs); `python scripts/build_installer.py` builds it with the C# compiler that comes with Windows, and `scripts/build_site.py` puts it on the website. It also installs silently: `MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1] [/ai=qwen3:8b|qwen3:4b]`.
+
+**By hand:**
 
 1. **Download the app.** On this page click **Code → Download ZIP** and unzip it somewhere permanent, such as `C:\Users\<you>\mlptcg`. Or, with Git installed:
    ```powershell

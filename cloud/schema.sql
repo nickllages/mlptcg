@@ -13,6 +13,8 @@ create table if not exists public.profiles (
   created timestamptz not null default now()
 );
 create unique index if not exists profiles_username_lower on public.profiles (lower(username));
+-- false while a Google account still has the username made from its Google name (it may pick its own once)
+alter table public.profiles add column if not exists chosen boolean not null default true;
 
 create table if not exists public.decks (
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -56,14 +58,47 @@ drop policy if exists "own prefs" on public.prefs;
 create policy "own prefs" on public.prefs for all to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
--- A profile is created with every new account. The very first account becomes the admin.
+-- A profile is created with every new account. The very first account becomes the admin. Username sign-ups bring
+-- their username; Google sign-ups get one made from their Google name (made unique), which they can change once.
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = '' as $$
+declare
+  name text := new.raw_user_meta_data ->> 'username';
+  base text;
+  first boolean := not exists (select 1 from public.profiles);
 begin
-  insert into public.profiles (id, username, is_admin)
-  values (new.id, new.raw_user_meta_data ->> 'username', not exists (select 1 from public.profiles));
+  if coalesce(new.raw_app_meta_data ->> 'provider', 'email') = 'email' then
+    insert into public.profiles (id, username, is_admin, chosen) values (new.id, name, first, true);
+  else
+    base := left(regexp_replace(coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name',
+      split_part(new.email, '@', 1), ''), '[^A-Za-z0-9_.-]+', '', 'g'), 18);
+    if length(base) < 3 then base := 'player'; end if;
+    name := base;
+    while exists (select 1 from public.profiles where lower(username) = lower(name)) loop
+      name := base || (1000 + floor(random() * 9000))::int;
+    end loop;
+    insert into public.profiles (id, username, is_admin, chosen) values (new.id, name, first, false);
+  end if;
   return new;
 end $$;
+
+-- Lets a Google account pick its own username, once.
+create or replace function public.set_username(new_name text) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new_name !~ '^[A-Za-z0-9_.-]{3,24}$' then
+    raise exception 'Usernames are 3–24 letters, numbers, dots, dashes or underscores.';
+  end if;
+  if exists (select 1 from public.profiles where lower(username) = lower(new_name) and id <> auth.uid())
+     or exists (select 1 from auth.users where email = lower(new_name) || '@players.mlptcg.example' and id <> auth.uid()) then
+    raise exception 'That username is taken.';
+  end if;
+  update public.profiles set username = new_name, chosen = true where id = auth.uid() and not chosen;
+  if not found then raise exception 'Your username is already set.'; end if;
+  return new_name;
+end $$;
+revoke all on function public.set_username(text) from public, anon;
+grant execute on function public.set_username(text) to authenticated;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users

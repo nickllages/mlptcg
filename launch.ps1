@@ -1,9 +1,10 @@
 # MLPTCG launcher.
 #   -Mode app      open in its own app window (Edge app mode: no tabs or address bar)
 #   -Mode browser  open in your normal web browser
+#   -Mode background  only start the server (used by "Start when Windows starts")
 # Starts the local AI (Ollama) and the MLPTCG server in the background if they aren't running.
 # In app mode, closing the window also stops the server, if this launcher started it.
-param([ValidateSet("app", "browser")][string]$Mode = "app")
+param([ValidateSet("app", "browser", "background")][string]$Mode = "app")
 $ErrorActionPreference = "SilentlyContinue"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = 8765
@@ -20,7 +21,8 @@ if (-not (Test-Up)) {
   if ((Test-Path $ollama) -and -not (Get-Process ollama -ErrorAction SilentlyContinue)) {
     Start-Process $ollama -ArgumentList "serve" -WindowStyle Hidden
   }
-  $py = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\pythonw.exe"
+  $py = Join-Path $root "runtime\pythonw.exe"   # the private Python that MLPTCG-Setup.exe installs
+  if (-not (Test-Path $py)) { $py = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\pythonw.exe" }
   if (-not (Test-Path $py)) { $py = "pythonw.exe" }
   # Install an update downloaded last time (see server\updater.py), before the server starts.
   Start-Process $py -ArgumentList "`"$root\server\updater.py`" --apply" -WorkingDirectory $root -WindowStyle Hidden -Wait
@@ -33,6 +35,7 @@ if (-not (Test-Up)) {
   }
 }
 
+if ($Mode -eq "background") { exit 0 }
 if ($Mode -eq "browser") { Start-Process $url; exit 0 }
 
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",

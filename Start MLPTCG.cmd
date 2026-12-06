@@ -3,7 +3,8 @@ rem Starts the local AI (Ollama) if needed, then the MLPTCG server, then opens t
 title MLPTCG
 cd /d "%~dp0"
 
-set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
+set "PY=%~dp0runtime\python.exe"
+if not exist "%PY%" set "PY=%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 if not exist "%PY%" set "PY=python"
 
 tasklist /FI "IMAGENAME eq ollama.exe" | find /I "ollama.exe" >nul

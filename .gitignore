@@ -23,3 +23,6 @@ site/
 # Server log when started hidden
 server.log
 .updates/
+
+# Built by scripts/build_installer.py (published on the website, not stored here)
+installer/*.exe

@@ -4,7 +4,7 @@
    Usernames are turned into a login name "<username>@players.mlptcg.example" because Supabase logins are email-
    shaped; that address is reserved and never receives mail, and no real email is collected. */
 (() => {
-  const CFG = {url: "https://oqftxonyokelycycgbxe.supabase.co", key: "sb_publishable_LnDAxDM0bJYmQXkBj943gQ_uzJACLli"};  // Supabase project URL and publishable (anon) key
+  const CFG = {url: "https://oqftxonyokelycycgbxe.supabase.co", key: "sb_publishable_LnDAxDM0bJYmQXkBj943gQ_uzJACLli", google: true};  // Supabase project URL and publishable (anon) key; google: offer "Continue with Google"
   const DOMAIN = "players.mlptcg.example";
   const SKEY = "hdl-cloud-session";
   const USER_RE = /^[A-Za-z0-9_.-]{3,24}$/;
@@ -12,7 +12,8 @@
   let sess = null;
   try { sess = JSON.parse(localStorage.getItem(SKEY) || "null"); } catch {}
   const save = s => { sess = s; if (s) localStorage.setItem(SKEY, JSON.stringify(s)); else localStorage.removeItem(SKEY); };
-  const store = j => save({at: j.access_token, rt: j.refresh_token, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000, uid: j.user && j.user.id});
+  const store = j => save({at: j.access_token, rt: j.refresh_token, exp: Date.now() + ((j.expires_in || 3600) - 60) * 1000, uid: j.user && j.user.id,
+    prov: (j.user && j.user.app_metadata && j.user.app_metadata.provider) || (sess && sess.prov) || "email"});
 
   function friendly(j, status) {
     const m = (j && (j.msg || j.message || j.error_description || j.error)) || "";
@@ -21,6 +22,8 @@
     if (/password should be|weak password/i.test(m)) return "Pick a longer password (at least 8 characters).";
     if (/rate limit|too many/i.test(m) || status === 429) return "Too many tries. Wait a minute and try again.";
     if (/email not confirmed/i.test(m)) return "This account isn't active yet (email confirmation is still on in Supabase).";
+    if (/database error saving new user/i.test(m)) return "That username is taken.";
+    if (/provider is not enabled|unsupported provider/i.test(m)) return "Google sign-in isn't switched on yet.";
     return m || `Request failed (${status})`;
   }
   async function raw(path, opt) {
@@ -64,10 +67,40 @@
   async function logout() { try { await raw("/auth/v1/logout", {method: "POST"}); } catch {} save(null); }
   async function me() {
     if (!sess) return null;
-    const [rows, prefs] = await Promise.all([raw("/rest/v1/profiles?select=id,username,is_admin"), raw("/rest/v1/prefs?select=key,value")]);
+    const [rows, prefs] = await Promise.all([raw("/rest/v1/profiles?select=id,username,is_admin,chosen"), raw("/rest/v1/prefs?select=key,value")]);
     const p = rows && rows[0]; if (!p) return null;
-    return {id: p.id, username: p.username, is_admin: p.is_admin ? 1 : 0, prefs: Object.fromEntries((prefs || []).map(r => [r.key, r.value]))};
+    return {id: p.id, username: p.username, is_admin: p.is_admin ? 1 : 0, chosen: p.chosen !== false, google: !!(sess && sess.prov && sess.prov !== "email"),
+      prefs: Object.fromEntries((prefs || []).map(r => [r.key, r.value]))};
   }
+
+  /* Sign in with Google (OAuth with PKCE). The page goes to Google and comes back with ?code=..., which
+     finishRedirect() trades for a session. Google refuses sign-in inside app WebViews, so the phone apps don't offer it. */
+  const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function google() {
+    const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    let challenge = verifier, method = "plain";
+    if (window.crypto && crypto.subtle) {  // only in secure contexts (https, localhost); plain PKCE elsewhere, e.g. a PC's Wi-Fi address
+      challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))); method = "s256";
+    }
+    sessionStorage.setItem("hdl-oauth", JSON.stringify({verifier, hash: location.hash}));
+    const back = location.origin + location.pathname;
+    location.href = CFG.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(back) +
+      "&code_challenge=" + encodeURIComponent(challenge) + "&code_challenge_method=" + method;
+  }
+  async function finishRedirect() {
+    const q = new URLSearchParams(location.search);
+    const code = q.get("code"), err = q.get("error_description") || q.get("error");
+    if (!code && !err) return null;
+    let saved = null; try { saved = JSON.parse(sessionStorage.getItem("hdl-oauth") || "null"); } catch {}
+    sessionStorage.removeItem("hdl-oauth");
+    history.replaceState(null, "", location.pathname + ((saved && saved.hash) || location.hash || ""));
+    if (err) return {error: friendly({msg: err}, 400)};
+    if (!saved || !on()) return null;
+    try { store(await raw("/auth/v1/token?grant_type=pkce", {method: "POST", auth: false, body: {auth_code: code, code_verifier: saved.verifier}})); return {ok: true}; }
+    catch (e) { return {error: e.message}; }
+  }
+  // Google accounts start with a username made from their Google name; they can pick their own once.
+  async function setUsername(u) { u = checkUser(u); await raw("/rest/v1/rpc/set_username", {method: "POST", body: {new_name: u}}); }
   const cleanZone = z => { const o = {}; for (const [k, v] of Object.entries(z || {})) { const q = parseInt(v, 10); if (typeof k === "string" && k.length < 40 && q > 0 && q <= 60) o[k] = q; } return o; };
   const cleanDeck = (b, id) => ({id, name: String(b.name || "Untitled deck").slice(0, 80), mc: b.mc ? String(b.mc).slice(0, 40) : null,
     main: cleanZone(b.main), scene: cleanZone(b.scene), story: cleanZone(b.story), notes: String(b.notes || "").slice(0, 4000)});
@@ -135,5 +168,6 @@
     } catch { return fallback; }
   }
 
-  window.MLPCloud = {on, handle, me, signedIn: () => !!sess, iceServers, getCards, putCards, loginName};
+  window.MLPCloud = {on, handle, me, signedIn: () => !!sess, iceServers, getCards, putCards, loginName, google, finishRedirect, setUsername,
+    googleOn: () => on() && CFG.google};
 })();
