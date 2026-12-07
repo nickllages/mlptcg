@@ -62,6 +62,9 @@ async function loadCustom() {
   for (const k of ["board", "mat", "oppMat", "sleeve"]) { const b = await idb.get("img-" + k); if (CUSTOM[k]) URL.revokeObjectURL(CUSTOM[k]); CUSTOM[k] = b ? URL.createObjectURL(b) : null; }
 }
 const bgCss = (which, preset) => (preset === "custom" && CUSTOM[which]) ? `background:url("${CUSTOM[which]}") center/cover` : `background:${(MATS[preset] || MATS.slate)[1]}`;
+// The MLPTCG pony (the logo in the header) printed on the back of every sleeve, except a sleeve with your own picture.
+const SLEEVE_MARK = `<svg class="sleevemark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path class="b" d="M17 63C17 52 15 42 18 33 20 22 27 13 37 12c9-1 15 5 16 13 1 4 6 8 6 13s-4 8-9 8c-4 0-7-1-9 1-3 3-1 10 4 16z"/><path class="b" d="M31 15c0-5 1-9 3-12 3 3 6 7 7 10z"/><ellipse class="eye" cx="45.5" cy="27" rx="2.6" ry="3.4"/><path class="m" d="M34 12C26 12 17 19 15 30 13 40 12 52 8 62l11 1C18 52 16 42 19 33c2-8 8-15 15-17z"/><path class="m" d="M36 12c5-1 10 2 11 7-4-2-8-1-11 2 0-3-1-6 0-9z"/></svg>`;
+const sleeveMark = seat => (G && seat === viewSeat() && SET.sleeve === "custom" && CUSTOM.sleeve) ? "" : SLEEVE_MARK;
 function sleeveCss(seat) {
   const mine = G && seat === viewSeat();
   const s = mine ? SET.sleeve : ((G && G.p[seat] && G.p[seat].sleeve) || "teal");
@@ -1736,7 +1739,7 @@ function cardHtml(card, owner, opts) {
   const face = opts.face !== false;
   const cls = ["sc", opts.cls || "", opts.tap ? "tap" : "", SEL && card && SEL === card.u ? "sel" : "", opts.pick ? "pickable" : ""].join(" ");
   const drag = opts.drag && canAct(owner) ? ' data-drag="1"' : "";
-  if (!face) return `<div class="${cls} back" data-u="${esc(card ? card.u : "")}" data-owner="${owner}" style="${sleeveCss(owner)}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}><span>IV</span></div>`;
+  if (!face) return `<div class="${cls} back" data-u="${esc(card ? card.u : "")}" data-owner="${owner}" style="${sleeveCss(owner)}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}>${sleeveMark(owner)}</div>`;
   return `<div class="${cls}" data-u="${esc(card.u)}" data-id="${esc(card.id)}" data-owner="${owner}"${drag}${opts.ref ? ` data-ref="${esc(opts.ref)}"` : ""}${opts.title ? ` title="${esc(opts.title)}"` : ""}>${art(card.id)}</div>`;
 }
 /* A landscape card (Story): the full image, falling back to the sprite when offline. */
@@ -1792,7 +1795,7 @@ function sideHtml(seat, isOpp) {
   const stages = [0, 1, 2, 3].map(i => {
     const sid = P.story[i], plan = P.plans[i];
     const here = P.mc && P.stage === i + 1 ? `<div class="mcon" title="${esc(CN(P.mc).name)} is on Stage ${STAGES[i]}">${mcCard}</div>` : "";
-    const st = sid ? landHtml(sid, `st-${seat}-${i}`, seat) : `<div class="sc land back" style="${sleeveCss(seat)}"></div>`;
+    const st = sid ? landHtml(sid, `st-${seat}-${i}`, seat) : `<div class="sc land back" style="${sleeveCss(seat)}">${sleeveMark(seat)}</div>`;
     const pl = plan ? `<div class="plan" title="Stage ${STAGES[i]} Plan (face-down)">${cardHtml(plan, seat, {face: false, cls: "land"})}<span>Plan</span></div>` : "";
     return `<div class="stage ${P.stage === i + 1 ? "on" : ""} ${P.stage > i + 1 ? "done" : ""} ${plan ? "has-plan" : ""}" ${canAct(seat) ? `data-drop="plan:${seat}"` : ""}>${pl}${st}<span class="num">${STAGES[i]}</span>${here}</div>`;
   }).join("");

@@ -808,6 +808,19 @@ details.logbox .log{margin-top:7px}
 .sim-full.phone .slot,.sim-full.upright.phone .slot{--cw:calc(var(--hcw) * .75);--ch:calc(var(--cw) * 1.378);width:calc(var(--cw) + 6px);height:calc(var(--ch) + 6px)}
 /* Phones: the opponent's hand is a fanned stack in a fixed space beside their Plans, overlapping more as it grows
    (up to 12 backs; the label gives the exact count). */
-.sim-full.phone .opphand{flex:0 0 auto;width:clamp(76px, 24vw, 120px);max-width:none;container-type:inline-size}
+.sim-full.phone .opphand{flex:0 1 clamp(76px, 24vw, 120px);width:auto;min-width:46px;max-width:none;container-type:inline-size}
 .sim-full.phone .opphand .sc{margin-right:min(calc(var(--cw) * -.55), calc((100cqw - 3px - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)));box-shadow:-2px 0 4px rgba(0,0,0,.45)}
 .sim-full.phone .opphand .sc:nth-last-child(3){margin-right:0}
+/* Sleeve backs: the MLPTCG pony in a soft circle */
+.sc.back .sleevemark{width:72%;height:auto;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35);overflow:hidden;filter:drop-shadow(0 1px 2px rgba(0,0,0,.3))}
+.sc.land.back .sleevemark{width:auto;height:72%}
+.sleevemark .b{fill:#fff}
+.sleevemark .eye{fill:rgba(20,10,30,.75)}
+.sleevemark .m{fill:rgba(255,255,255,.55);stroke:rgba(20,10,30,.35);stroke-width:1.2;stroke-linejoin:round}
+/* Held sideways, phones show the opponent's hand as the same fanned stack, with the count beside it. */
+@media (max-height:560px){
+  .sim-full.phone .opphand{flex-wrap:nowrap;width:auto;container-type:normal;gap:0}
+  .sim-full.phone .opphand .sc{display:grid;--fan:calc(var(--cw) * 4);margin-right:min(calc(var(--cw) * -.55), calc((var(--fan) - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)))}
+  .sim-full.phone .opphand .sc:nth-last-child(3){margin-right:0}
+  .sim-full.phone .opphand .zl{margin-left:6px !important;white-space:nowrap}
+}
