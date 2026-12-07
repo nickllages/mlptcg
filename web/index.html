@@ -23,7 +23,7 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <div class="brand"><span class="mark">IV</span>MLPTCG</div>
+    <div class="brand"><span class="mark"><svg class="pony" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path class="b" d="M17 63C17 52 15 42 18 33 20 22 27 13 37 12c9-1 15 5 16 13 1 4 6 8 6 13s-4 8-9 8c-4 0-7-1-9 1-3 3-1 10 4 16z"/><path class="b" d="M31 15c0-5 1-9 3-12 3 3 6 7 7 10z"/><ellipse class="eye" cx="45.5" cy="27" rx="2.6" ry="3.4"/><path class="m" d="M34 12C26 12 17 19 15 30 13 40 12 52 8 62l11 1C18 52 16 42 19 33c2-8 8-15 15-17z"/><path class="m" d="M36 12c5-1 10 2 11 7-4-2-8-1-11 2 0-3-1-6 0-9z"/></svg></span>MLPTCG</div>
     <nav class="menu" aria-label="Main">
       <div class="mi" data-views="consensus decks">
         <button class="mbtn" aria-haspopup="true" aria-expanded="false">Decks <span class="caret" aria-hidden="true">▾</span></button>
@@ -306,7 +306,7 @@
   <section class="view" id="v-rules" hidden>
     <div class="head">
       <div>
-        <h1>How to play</h1>
+        <h1>How to Play</h1>
         <p>A short primer on the Kayou My Little Pony Trading Card Game. For edge cases, use the official rulebook and the rulings on DreamTCG.</p>
       </div>
     </div>
@@ -314,7 +314,7 @@
       <section>
         <h2>Winning</h2>
         <p>Your Main Character climbs a four-stage Story. Reach Stage IV and you win on the spot. You also win if your rival has to draw from an empty Main Deck.</p>
-        <div class="stages"><span>I</span><span>II</span><span>III</span><span>IV</span></div>
+        <div class="rpics" data-rpics="SD01A-C06 SD01A-C07 SD01A-C08 SD01A-C09" data-caps="Stage I|Stage II|Stage III|Stage IV"><div class="stages"><span>I</span><span>II</span><span>III</span><span>IV</span></div></div>
         <p>Each Story stage carries an effect that fires when you advance onto it. Face-down <b>Plans</b> sit on your rival's stages and block you from advancing until your Characters clear them.</p>
       </section>
       <section>
@@ -325,18 +325,60 @@
           <div><b>15</b>Scene Deck. Makes Harmony and holds Inspire effects. Everyday Scenes are unlimited.</div>
           <div><b>4</b>Story Deck. One title, stages I to IV.</div>
         </div>
+        <div class="rpics" data-rpics="SD01-RR01 SD01A-C01 BP02-ER03 SD01A-C06" data-caps="Main Character|Main Deck|Scene Deck|Story Deck"></div>
+        <p class="muted rhint">Tap a card to read it.</p>
       </section>
-      <section>
+      <section class="rturn">
         <h2>A turn</h2>
-        <ol>
-          <li><b>Start.</b> Untap everything, draw a card (the first player skips the very first draw), then put the top card of your Scene Deck into your Scene Zone.</li>
-          <li><b>Main.</b> Tap upright Scenes for Harmony and spend it to play Characters into your three Adventure Zone columns, cast Events and attach Items (one per Character).</li>
-          <li><b>Contact.</b> Characters facing each other in the same column compare Inspiration. Before the result, each player may flip a Scene face-down to use its Inspire (Inspo Boost), turn player first. The loser retires.</li>
-          <li><b>End.</b> Check hand size; "until end of turn" effects expire.</li>
+        <p class="muted rhint">Tap a part of the table, or step through a turn.</p>
+        <svg class="rtable" viewBox="0 0 600 270" role="group" aria-label="The table. Each part is a button that explains itself.">
+          <g class="rz rt-opp" data-zone="rival" tabindex="0" role="button" aria-label="Your rival's Adventure Zone">
+            <rect class="rt-col" x="226" y="14" width="66" height="76" rx="8"/><rect class="rt-col" x="306" y="14" width="66" height="76" rx="8"/><rect class="rt-col" x="386" y="14" width="66" height="76" rx="8"/>
+            <text class="rt-lbl" x="20" y="48">Your rival's</text><text class="rt-lbl" x="20" y="66">Adventure Zone</text>
+          </g>
+          <g class="rz" data-zone="contact" tabindex="0" role="button" aria-label="Contact">
+            <rect class="rt-mid" x="10" y="100" width="580" height="34" rx="8"/>
+            <text class="rt-midt" x="300" y="122">Contact: each column faces the one across</text>
+            <path class="rt-arrow" d="M259 92v52M339 92v52M419 92v52"/>
+          </g>
+          <g class="rz" data-zone="adv" tabindex="0" role="button" aria-label="Your Adventure Zone">
+            <rect class="rt-col me" x="226" y="146" width="66" height="76" rx="8"/><rect class="rt-col me" x="306" y="146" width="66" height="76" rx="8"/><rect class="rt-col me" x="386" y="146" width="66" height="76" rx="8"/>
+            <text class="rt-num" x="259" y="192">1</text><text class="rt-num" x="339" y="192">2</text><text class="rt-num" x="419" y="192">3</text>
+            <text class="rt-lbl" x="339" y="242" text-anchor="middle">Your Adventure Zone</text>
+          </g>
+          <g class="rz" data-zone="story" tabindex="0" role="button" aria-label="Your Story">
+            <rect class="rt-story" x="20" y="150" width="42" height="30" rx="5"/><rect class="rt-story" x="68" y="150" width="42" height="30" rx="5"/><rect class="rt-story" x="116" y="150" width="42" height="30" rx="5"/><rect class="rt-story" x="164" y="150" width="42" height="30" rx="5"/>
+            <text class="rt-st" x="41" y="170">I</text><text class="rt-st" x="89" y="170">II</text><text class="rt-st" x="137" y="170">III</text><text class="rt-st" x="185" y="170">IV</text>
+            <text class="rt-lbl" x="20" y="198">Story</text>
+          </g>
+          <g class="rz" data-zone="scene" tabindex="0" role="button" aria-label="Your Scene Zone">
+            <rect class="rt-scene" x="20" y="208" width="186" height="34" rx="6"/><text class="rt-lbl" x="30" y="230">Scene Zone (Harmony)</text>
+          </g>
+          <g class="rz" data-zone="deck" tabindex="0" role="button" aria-label="Your Main Deck">
+            <rect class="rt-pile" x="472" y="146" width="50" height="68" rx="6"/><text class="rt-sm" x="497" y="230" text-anchor="middle">Deck</text>
+          </g>
+          <g class="rz" data-zone="rest" tabindex="0" role="button" aria-label="Your Retirement Area">
+            <rect class="rt-pile" x="532" y="146" width="50" height="68" rx="6"/><text class="rt-sm" x="557" y="230" text-anchor="middle">Retirement</text>
+          </g>
+          <g class="rz" data-zone="hand" tabindex="0" role="button" aria-label="Your hand">
+            <rect class="rt-hand" x="200" y="250" width="200" height="20" rx="6"/><text class="rt-sm" x="300" y="264" text-anchor="middle">Your hand is under the table</text>
+          </g>
+        </svg>
+        <div class="rphases" role="tablist" aria-label="Steps of a turn">
+          <button role="tab" data-phase="start">1 Start</button><button role="tab" data-phase="main">2 Main</button><button role="tab" data-phase="contact">3 Contact</button><button role="tab" data-phase="end">4 End</button>
+          <button class="btn small primary rnext" id="r-next">Play a turn ▸</button>
+        </div>
+        <div class="rinfo" id="r-info" aria-live="polite"><b>The table</b>Your half is at the bottom, your rival's at the top. Tap a zone to see what it's for.</div>
+        <ol class="rsteps">
+          <li data-phase="start"><b>Start.</b> Untap everything, draw a card (the first player skips the very first draw), then put the top card of your Scene Deck into your Scene Zone.</li>
+          <li data-phase="main"><b>Main.</b> Tap upright Scenes for Harmony and spend it to play Characters into your three Adventure Zone columns, cast Events and attach Items (one per Character).</li>
+          <li data-phase="contact"><b>Contact.</b> Characters facing each other in the same column compare Inspiration. Before the result, each player may flip a Scene face-down to use its Inspire (Inspo Boost), turn player first. The loser retires.</li>
+          <li data-phase="end"><b>End.</b> Check hand size; "until end of turn" effects expire.</li>
         </ol>
       </section>
       <section>
         <h2>Words you will see on cards</h2>
+        <div class="rpics rpic-one" data-rpics="SD01A-C05" data-caps="Harmony cost in the top corner, Inspiration at the bottom, the ability text in between."></div>
         <ul>
           <li><b>Harmony</b>: the resource. The number in the top corner is how many Scenes you tap.</li>
           <li><b>Inspiration</b>: a Character's strength in a Contact.</li>

@@ -168,6 +168,46 @@
     } catch { return fallback; }
   }
 
-  window.MLPCloud = {on, handle, me, signedIn: () => !!sess, iceServers, getCards, putCards, loginName, google, finishRedirect, setUsername,
+  // Public rooms: a live list of rooms waiting for an opponent, kept by Supabase Realtime presence (nothing is stored
+  // in the database). A host shows up while it tracks its room and drops off when it untracks or its connection closes.
+  // onList gets everyone else's rooms each time the list changes.
+  function roomBoard(onList) {
+    if (!on() || typeof WebSocket === "undefined") return null;
+    const topic = "realtime:mlptcg-public-rooms", me = "c" + Math.random().toString(36).slice(2, 12);
+    let ws = null, ref = 0, joined = false, closed = false, hb = 0, meta = null, state = {}, retry = 0;
+    const send = (event, payload, t) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({topic: t || topic, event, payload, ref: String(++ref), join_ref: "1"})); };
+    const emit = () => onList(Object.entries(state).filter(([k, v]) => k !== me && v.length).map(([k, v]) => Object.assign({}, v[v.length - 1], {key: k})));
+    const track = () => send("presence", meta ? {type: "presence", event: "track", payload: meta} : {type: "presence", event: "untrack"});
+    function connect() {
+      if (closed) return;
+      ws = new WebSocket(CFG.url.replace(/^http/, "ws") + "/realtime/v1/websocket?apikey=" + encodeURIComponent(CFG.key) + "&vsn=1.0.0");
+      ws.onopen = () => {
+        retry = 0;
+        send("phx_join", {config: {broadcast: {self: false}, presence: {key: me, enabled: true}, private: false}, access_token: CFG.key});
+        hb = setInterval(() => send("heartbeat", {}, "phoenix"), 25000);
+      };
+      ws.onmessage = e => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (!m || m.topic !== topic) return;
+        if (m.event === "phx_reply" && !joined && m.payload && m.payload.status === "ok") { joined = true; if (meta) track(); return; }
+        if (m.event === "presence_state") { state = {}; for (const [k, v] of Object.entries(m.payload || {})) state[k] = (v && v.metas) || []; emit(); return; }
+        if (m.event === "presence_diff") {
+          const p = m.payload || {};
+          for (const [k, v] of Object.entries(p.leaves || {})) { const gone = new Set(((v && v.metas) || []).map(x => x.phx_ref)); state[k] = (state[k] || []).filter(x => !gone.has(x.phx_ref)); if (!state[k].length) delete state[k]; }
+          for (const [k, v] of Object.entries(p.joins || {})) state[k] = (state[k] || []).concat((v && v.metas) || []);
+          emit();
+        }
+      };
+      ws.onclose = () => { clearInterval(hb); joined = false; state = {}; if (!closed) { emit(); setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)); } };
+    }
+    connect();
+    return {
+      track(m) { meta = m; if (joined) track(); },
+      untrack() { if (!meta) return; meta = null; if (joined) track(); },
+      close() { closed = true; clearInterval(hb); try { ws.close(); } catch {} },
+    };
+  }
+
+  window.MLPCloud = {on, handle, me, signedIn: () => !!sess, iceServers, roomBoard, getCards, putCards, loginName, google, finishRedirect, setUsername,
     googleOn: () => on() && CFG.google};
 })();

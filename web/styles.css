@@ -39,7 +39,12 @@ a{color:var(--accent)}
 .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:20px;min-height:58px;flex-wrap:wrap;padding-block:6px}
 .brand{display:flex;align-items:baseline;gap:8px;font-family:var(--f-display);font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap}
-.brand .mark{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;align-self:center;transform:rotate(-6deg);box-shadow:3px 3px 0 var(--harmony)}
+/* Logo: a pony's head in the colour palette's two colours, so it changes with the palette */
+.brand .mark{display:inline-block;width:32px;height:32px;align-self:center;flex:0 0 auto}
+.pony{display:block;width:100%;height:100%;overflow:visible}
+.pony .b{fill:var(--accent)}
+.pony .eye{fill:var(--surface)}
+.pony .m{fill:var(--harmony);stroke:var(--surface);stroke-width:1.2;stroke-linejoin:round}
 /* Main menu: five items, three of them open a small dropdown (hover with a mouse, tap on touch screens) */
 .menu{display:flex;gap:2px;flex:1;min-width:0;align-items:center}
 .mi{position:relative}
@@ -62,8 +67,11 @@ a{color:var(--accent)}
 .sync{font-size:12px;color:var(--muted);white-space:nowrap}
 @media (max-width:760px){
   .top .wrap{gap:4px 12px}
-  .menu{order:3;flex-basis:100%;margin:0 -6px;justify-content:space-between}
-  .mbtn{padding:8px 8px;font-size:14px}
+  .menu{order:3;flex-basis:100%;margin:0 -6px;justify-content:space-between;gap:0;overflow-x:auto;scrollbar-width:none}
+  .menu::-webkit-scrollbar{display:none}
+  /* Six items on one row: they shrink with the screen so the row never sticks out past the edge (a page wider than the
+     phone makes Android zoom out, and the game table then opens zoomed in). The row scrolls on the very narrowest. */
+  .mbtn{padding:8px clamp(3px, 1.3vw, 8px);font-size:clamp(12px, 3.35vw, 14px)}
   .mi{position:static}
   .drop{left:max(8px,env(safe-area-inset-left,0px));right:max(8px,env(safe-area-inset-right,0px));min-width:0;top:auto;margin-top:4px}
   .top .wrap{position:relative}
@@ -438,3 +446,61 @@ tbody tr:hover{background:var(--sunk)}
 .pweye:hover{background:var(--accent-soft)}
 .capsnote{font-size:12px;font-weight:700;color:var(--warn)}
 .au-help{font-size:13px;margin:0;padding:8px 10px;border-radius:8px;background:var(--sunk);font-weight:400}
+/* How to Play: real cards and a table diagram */
+.rpics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+.rpics figure{margin:0;display:flex;flex-direction:column;gap:4px;align-items:center}
+.rpics figcaption{font-size:12px;font-weight:700;color:var(--muted);text-align:center;line-height:1.25}
+.rpics .art{width:100%;box-shadow:0 3px 10px rgba(0,0,0,.18);border-radius:8px}
+.rpic-one{grid-template-columns:minmax(0,140px) 1fr;align-items:center;gap:12px}
+.rpic-one figure{display:contents}
+.rpic-one figcaption{text-align:left;font-size:13px}
+.rtable{width:100%;height:auto;display:block;margin:8px 0 4px}
+.rtable text{font-family:var(--f-body);fill:var(--ink)}
+.rt-col{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2;stroke-dasharray:6 4}
+.rt-opp{opacity:.55}
+.rt-col.me{stroke-dasharray:none}
+.rt-mid{fill:var(--sunk)}
+.rt-midt{font-size:14px;font-weight:700;text-anchor:middle}
+.rt-arrow{stroke:var(--harmony);stroke-width:2.5;stroke-dasharray:3 4}
+.rtable .rt-num{font-family:var(--f-display);font-size:22px;font-weight:800;text-anchor:middle;fill:var(--accent)}
+.rt-story{fill:var(--surface);stroke:var(--accent);stroke-width:2}
+.rtable .rt-st{font-size:13px;font-weight:800;text-anchor:middle;fill:var(--accent)}
+.rt-scene{fill:var(--harmony-soft);stroke:var(--harmony);stroke-width:2}
+.rt-pile{fill:var(--sunk);stroke:var(--line);stroke-width:2}
+.rt-lbl{font-size:14px;font-weight:700}
+.rtable .rt-sm{font-size:12px;fill:var(--muted)}
+@media (min-width:900px){.rules .rturn{grid-column:span 2}}
+/* How to Play: interactive table and turn steps */
+.rhint{font-size:12px;margin:2px 0 0}
+.rpics figure{cursor:pointer;border-radius:10px;transition:transform .15s}
+.rpics figure:hover,.rpics figure:focus-visible{transform:translateY(-3px)}
+.rpic-one figure{cursor:pointer}
+.rz{cursor:pointer;outline:none;transition:opacity .2s}
+.rz:hover > rect,.rz:focus-visible > rect{filter:brightness(1.06)}
+.rtable.dim .rz:not(.on){opacity:.35}
+.rz.on rect{stroke-width:3.5;stroke:var(--harmony);stroke-dasharray:none}
+.rt-opp.on{opacity:1}
+.rt-hand{fill:transparent}
+.rz.on .rt-hand{fill:var(--harmony-soft)}
+.rphases{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px}
+.rphases [role=tab]{border:1px solid var(--line);background:var(--sunk);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;font-size:13px;cursor:pointer}
+.rphases [role=tab].on{background:var(--harmony);border-color:var(--harmony);color:var(--harmony-ink)}
+.rnext{margin-left:auto}
+.rinfo{background:var(--accent-soft);border-radius:10px;padding:10px 12px;font-size:14px;min-height:62px}
+.rinfo b{display:block;font-family:var(--f-display);margin-bottom:2px}
+.rsteps li{cursor:pointer;border-radius:8px;padding:3px 6px;margin-left:-6px}
+.rsteps li.on{background:var(--harmony-soft)}
+/* Floating box for an open online room while you look at other pages */
+.room-float{position:fixed;z-index:80;right:max(12px, env(safe-area-inset-right));bottom:max(12px, env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;
+  max-width:min(380px, calc(100vw - 24px));padding:10px 10px 10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.room-float .rf-txt{display:flex;flex-direction:column;min-width:0;flex:1}
+.room-float .rf-txt b{font-family:var(--f-display);font-size:14px}
+.room-float .rf-txt span{font-size:12px;color:var(--muted)}
+.room-float .rf-dot{width:10px;height:10px;border-radius:50%;background:var(--harmony);flex:0 0 auto;animation:rfPulse 1.6s ease-in-out infinite}
+.room-float.ready{border-color:var(--accent);animation:rfFlash 1s ease-in-out infinite}
+.room-float.ready .rf-dot{background:var(--accent)}
+@keyframes rfPulse{50%{opacity:.35}}
+@keyframes rfFlash{0%,100%{box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 0 transparent}50%{box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 6px var(--accent);background:var(--accent-soft)}}
+@media (prefers-reduced-motion:reduce){.room-float.ready{animation:none;outline:3px solid var(--accent)}.room-float .rf-dot{animation:none}}
+/* phones: no deck assistant */
+.no-ai #b-ask,.no-ai #v-assistant,.no-ai #coachwin,.no-ai .menu a[data-view="assistant"]{display:none !important}

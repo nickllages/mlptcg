@@ -132,6 +132,15 @@ const STATIC_SITE = /\.github\.io$/i.test(location.hostname);
 /* Server address: empty = same place the page came from (the PC app). The phone apps and the online edition
    can point at an MLPTCG server on your Wi-Fi or Tailscale; they then sign in with a token instead of a cookie. */
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+// Phones (the phone apps, and the website opened on a phone) have no deck assistant: it only runs in the Windows app.
+// Everything about it is left out there: the Assistant page and menu entry, the builder's assistant window and button.
+const NO_AI = IS_NATIVE || matchMedia("(pointer: coarse) and (max-width: 820px)").matches;
+if (NO_AI) {
+  document.documentElement.classList.add("no-ai");
+  const mi = document.querySelector('.menu .mi[data-views="builder assistant"]');
+  if (mi) { mi.dataset.views = "builder"; mi.innerHTML = `<a class="mbtn" href="#builder" data-view="builder">Build</a>`; }
+  const os = document.getElementById("o-sub"); if (os) os.textContent = "Track which cards you own. The builder and the Top Decks list use it to show what you can build and what to swap.";
+}
 const apiBase = () => { const s = lsGet("hdl-server", ""); return s ? s.replace(/\/?$/, "/") : ""; };
 const authHeaders = () => { const t = apiBase() ? lsGet("hdl-token", "") : ""; return t ? {"Authorization": "Bearer " + t} : {}; };
 async function api(method, path, body) {
@@ -173,7 +182,7 @@ async function refreshAccount() {
   S.meKnown = true; applyPalette(PALETTE); if ($("#v-settings") && !$("#v-settings").hidden) renderSettings();  // Spike's palette depends on the account
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
-    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, create a room and send the code to a friend. Accounts, collections and the AI assistant need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
+    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, join a public room or open your own. Accounts, collections${NO_AI ? "" : " and the AI assistant"} need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
     $("#connect-btn").onclick = showConnect;
   }
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
@@ -892,6 +901,7 @@ function coachStepHtml() {
   return prog + `<div class="cw-step">Done</div><p style="font-size:13px;margin:4px 0">Your deck is ${zsum(B.main)}/50, ${zsum(B.scene)}/15, ${zsum(B.story)}/4. Check the rule list on the right, then save it.</p>` + btns([["save", "Save deck", "primary"], ["stop", "Close"]]);
 }
 function renderCoach() {
+  if (NO_AI) { const old = $("#coachwin"); if (old) old.remove(); return; }
   let w = $("#coachwin");
   if (!w) { w = document.createElement("aside"); w.id = "coachwin"; w.className = "coachwin"; document.body.appendChild(w); }
   const show = !$("#v-builder").hidden;
@@ -1005,7 +1015,7 @@ function showAccount() {
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
     ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
     ${S.cloud && S.server ? `<p style="font-size:14px">Had an account in this PC's own MLPTCG before? <button class="btn small" id="ac-import" type="button">Copy its decks and collection here</button></p>` : ""}
-    ${S.canSetupAI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
+    ${S.canSetupAI && !NO_AI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
     ${S.me.google ? `<p class="muted" style="font-size:13px">You sign in with Google.</p>` : `<form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password${pwField("pw-old", "current-password")}</label>
       <label>New password${pwField("pw-new", "new-password", 'minlength="8"')}</label>
@@ -1106,15 +1116,63 @@ applyTheme(THEME);
 $("#themebtn").addEventListener("click", () => { THEME = THEMES[(THEMES.indexOf(THEME) + 1) % THEMES.length]; lsSet("hdl-theme", THEME); applyTheme(THEME); toast(THEME === "system" ? "Theme follows your device" : `${THEME[0].toUpperCase() + THEME.slice(1)} mode`); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(THEME));
 
+/* How to Play: fill the picture rows with real cards (from the local sprite sheets, so they work offline too). */
+function renderRules() {
+  for (const row of document.querySelectorAll("#v-rules [data-rpics]")) {
+    if (row.dataset.done) continue;
+    const ids = row.dataset.rpics.split(" "), caps = (row.dataset.caps || "").split("|");
+    if (!ids.every(id => C[id])) continue;
+    row.innerHTML = ids.map((id, i) => `<figure data-card="${esc(id)}" role="button" tabindex="0" aria-label="${esc(C[id].name)}: read the card">${art(id)}<figcaption>${esc(caps[i] || C[id].name)}</figcaption></figure>`).join("");
+    row.dataset.done = "1";
+  }
+}
+// The table diagram: each zone explains itself, and each step of a turn lights up the zones it uses.
+const RULE_ZONES = {
+  rival: ["Your rival's Adventure Zone", "Their Characters stand here, one per column, facing yours."],
+  contact: ["Contact", "From each player's second turn, Characters in the same column compare Inspiration. The higher one wins and the other retires. A Character with nobody opposite promotes your Story or clears a Plan."],
+  adv: ["Your Adventure Zone", "Three columns for your Characters, one each. Items attach to a Character (one per Character)."],
+  story: ["Story", "Four stages, I to IV. Your Main Character climbs them; reach Stage IV and you win. Face-down Plans under a stage block your rival until they clear them."],
+  scene: ["Scene Zone", "One Scene comes in each turn. Tap an upright Scene for 1 Harmony; flip one face-down during a Contact to use its Inspire."],
+  deck: ["Main Deck", "50 cards. You draw from here each turn, and lose if you have to draw from an empty deck."],
+  rest: ["Retirement Area", "The discard pile: retired Characters, used Events and discarded cards."],
+  hand: ["Your hand", "The cards you can play. Only you can see them."],
+};
+const RULE_PHASES = {
+  start: [["deck", "scene"], "1 · Start", "Untap everything, draw a card (the first player skips the very first draw), then put the top card of your Scene Deck into your Scene Zone."],
+  main: [["scene", "adv", "hand"], "2 · Main", "Tap Scenes for Harmony and spend it: play Characters into your columns, cast Events, attach Items."],
+  contact: [["adv", "rival", "contact", "story"], "3 · Contact", "Each column compares Inspiration with the one across. Each player may flip a Scene for its Inspire first. Losers retire; an unopposed Character promotes your Story or clears a Plan."],
+  end: [["hand", "rest"], "4 · End", "Check your hand size and discard down if needed; \"until end of turn\" effects stop."],
+};
+const RULE_ORDER = ["start", "main", "contact", "end"];
+let rulePhase = null;
+function ruleShow(zones, title, text, phase) {
+  $$("#v-rules .rz").forEach(g => g.classList.toggle("on", zones.includes(g.dataset.zone)));
+  const svg = $("#v-rules .rtable"); if (svg) svg.classList.toggle("dim", zones.length > 0);
+  $$("#v-rules [data-phase]").forEach(b => { const on = b.dataset.phase === phase; b.classList.toggle("on", on); if (b.getAttribute("role") === "tab") b.setAttribute("aria-selected", String(on)); });
+  const info = $("#r-info"); if (info) info.innerHTML = `<b>${esc(title)}</b>${esc(text)}`;
+  rulePhase = phase || null;
+  const nx = $("#r-next"); if (nx) nx.textContent = !phase ? "Play a turn ▸" : phase === "end" ? "Start again ↺" : "Next step ▸";
+}
+function rulePhaseGo(ph) { const [z, t, x] = RULE_PHASES[ph]; ruleShow(z, t, x, ph); }
+document.addEventListener("click", e => {
+  if (!e.target.closest || !e.target.closest("#v-rules")) return;
+  const z = e.target.closest(".rz"); if (z) { const [t, x] = RULE_ZONES[z.dataset.zone]; ruleShow([z.dataset.zone], t, x, null); return; }
+  const ph = e.target.closest("[data-phase]"); if (ph) { rulePhaseGo(ph.dataset.phase); return; }
+  if (e.target.closest("#r-next")) rulePhaseGo(rulePhase && rulePhase !== "end" ? RULE_ORDER[RULE_ORDER.indexOf(rulePhase) + 1] : "start");
+});
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest("#v-rules .rz, #v-rules figure[data-card]")) { e.preventDefault(); e.target.click(); }
+});
 /* ================= Routing & start ================= */
 const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules", "download", "settings"];
 const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
-  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}, download: () => {}, settings: renderSettings};
+  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: renderRules, download: () => {}, settings: renderSettings};
 window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders, api,
   getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
   route: () => route()};
 function route() {
-  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";  // the simulator is the start page
+  let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";  // the simulator is the start page
+  if (v === "assistant" && NO_AI) { history.replaceState(null, "", "#builder"); v = "builder"; }
   for (const x of VIEWS) { const el = $("#v-" + x); if (el) el.hidden = x !== v; }
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".menu a[data-view]").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });

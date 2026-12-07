@@ -438,3 +438,145 @@ details.logbox .log{margin-top:7px}
 .log .lcard:hover,.log .lcard:focus-visible{background:rgba(255,255,255,.08);text-decoration-style:solid;outline:none}
 /* Undo last boost: under the main Contact button */
 .sim-side .undoboost{display:block;width:100%;margin-top:8px}
+/* Phones held sideways (short screens): no Card details column, so the table gets the width. A tapped card's details
+   show in the right-hand column under the buttons instead, and that column grows and shrinks with the screen. */
+@media (max-height:560px){
+  .sim-full,.sim-full.insp-off{--insp-w:0px;--rail-w:clamp(186px, 26vw, 270px)}
+  .sim-insp{display:none !important}
+  .sim-bar .insptog{display:none !important}
+  .tut:not(.pos-right){left:12px;width:min(340px, calc(100vw - var(--rail-w) - 24px))}
+}
+/* Phones held sideways: in each half the three Adventure slots stand beside the Story and the Scene row instead of
+   above them, so they get the half's full height and the cards come out much bigger. Both halves keep the slots at
+   the right edge, so each column still faces the rival's column across the middle. */
+@media (max-height:560px){
+  .side,.side.opp{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:4px 8px}
+  .side.me{grid-template-areas:"mid adv" "story adv"}
+  .side.opp{grid-template-areas:"story adv" "mid adv"}
+  .side > .srow.adv{gap:clamp(6px,1.4vw,16px);align-self:center}
+  .side > .srow.storyrow{justify-content:flex-start;min-width:0}
+}
+@media (max-height:560px){
+  /* the counts sit on the cards rather than under them, so the Scene row takes less height */
+  .pile{padding:0}
+  .pile .cnt{position:relative;margin-top:-20px;margin-bottom:3px;white-space:nowrap;font-size:9px;line-height:14px;z-index:2;pointer-events:none}
+}
+/* Phones: a card's details while a finger is held on it */
+.sim-peek{position:absolute;z-index:90;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,92vw);max-height:92%;overflow:hidden;
+  background:#24182f;color:var(--tbl-ink);border:2px solid var(--glow);border-radius:16px;padding:12px;box-shadow:0 18px 50px rgba(0,0,0,.7);pointer-events:none;animation:pop .14s ease}
+.sim-peek .ins-card{display:flex;flex-direction:row;gap:12px;align-items:flex-start}
+.sim-peek .ins-img{width:44%;max-width:190px;flex:0 0 auto;pointer-events:none}
+.sim-peek .ins-head{min-width:0}
+.sim-peek .ins-head h3{font-size:17px}
+.sim-peek .meta{font-size:11px;color:var(--tbl-muted);font-family:var(--f-mono)}
+.sim-peek .kwl{font-family:var(--f-body);font-weight:700;color:var(--tbl-ink);margin-top:6px}
+.sim-peek .stats{flex-direction:column;gap:4px}
+.sim-peek .stats .st{flex-direction:row;justify-content:space-between;padding:2px 8px}
+.sim-peek .tx{font-size:13px;line-height:1.45;white-space:pre-line;margin-top:8px}
+.sim-peek .tx .kw{color:var(--glow);font-weight:800}
+.sim-full.upright .sim-peek{flex-direction:column}
+.sim-full.upright .sim-peek .ins-card{flex-direction:column;align-items:center}
+.sim-full.upright .sim-peek .ins-img{width:min(220px,58vw)}
+/* Phones: the Scenes as one counter. The big number is the Harmony to spend; then face-up, flipped (face-down) and tapped Scenes. */
+.scenechip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--tbl-line);background:var(--tbl-chip);color:var(--tbl-ink);border-radius:999px;padding:3px 10px 3px 3px;font:inherit;cursor:pointer;flex:0 0 auto;margin-inline:6px}
+.scenechip b{display:grid;place-items:center;min-width:30px;height:30px;border-radius:50%;background:#7FE3DF;color:#06302e;font-family:var(--f-display);font-size:17px}
+.scenechip span{display:flex;align-items:center;gap:3px;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums}
+.scenechip .sx{display:inline-block;width:9px;height:12px;border-radius:2px;margin-left:4px;border:1.5px solid #7FE3DF}
+.scenechip .sx.up{background:#7FE3DF}
+.scenechip .sx.tp{opacity:.6}
+.scenechip .sx.tp{transform:rotate(90deg);margin-inline:6px 2px}
+.scenechip .sx.fd{background:repeating-linear-gradient(45deg,#7FE3DF 0 2px,transparent 2px 4px)}
+.side.opp .srow.mid{justify-content:space-between}
+/* Upright table on phones (pick it in Menu): like the narrow-window layout, with no rotate hint, the board on top,
+   the turn prompt in a strip above the hand. */
+.sim-full.upright .rotate-msg{display:none !important}
+@media (orientation:portrait){
+  .sim-full.upright{--insp-w:0px;--rail-w:0px;--bar-h:42px;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--bar-h) minmax(0,1fr) auto calc(var(--hcw) * 1.378 + 18px);
+    --cw:calc(clamp(44px, 21vw, 110px) * var(--scale, 1));--hcw:calc(clamp(52px, 17vw, 90px) * var(--scale, 1))}
+  .sim-full.upright .sim-board{grid-column:1;grid-row:2}
+  .sim-full.upright .sim-insp{display:none}
+  .sim-full.upright .sim-bar .insptog{display:none !important}
+  .sim-full.upright .sim-side{grid-column:1;grid-row:3;flex-direction:row;overflow-x:auto;overflow-y:hidden;max-height:30vh;border-left:0;border-top:1px solid var(--tbl-line);align-items:flex-start;padding:6px;gap:6px}
+  .sim-full.upright .sim-side > *{flex:0 0 auto;width:min(300px,78vw)}
+  .sim-full.upright .sim-side > .logbox{width:min(260px,70vw)}
+  .sim-full.upright .sim-hand{grid-column:1;grid-row:4}
+  .sim-full.upright .side{padding:6px 8px;gap:6px}
+  .sim-full.upright .srow.adv{justify-content:space-evenly;gap:6px}
+  .sim-full.upright .slot{width:calc((100vw - 48px) / 3);height:calc(var(--ch) + 10px);max-height:none}
+  .sim-full.upright .side > .srow.storyrow{display:flex;padding:0}
+  .sim-full.upright .tut{left:12px;width:calc(100vw - 24px)}
+  .sim-full.upright .midline{gap:6px;padding:4px 6px}
+  .sim-full.upright .phases span{font-size:10px;padding:2px 6px}
+}
+@media (orientation:portrait){
+  .sim-full.upright .piles,.sim-full.upright .side.opp .piles{flex-direction:row !important;margin:0 !important;align-self:center !important;gap:6px}
+  .sim-full.upright .side.opp .piles{flex-direction:row-reverse !important}
+  .sim-full.upright .pile{padding:0}
+  .sim-full.upright .pile .cnt{position:relative;margin-top:-20px;margin-bottom:3px;white-space:nowrap;font-size:10px;line-height:15px;z-index:2;pointer-events:none}
+  .sim-full.upright .side.opp .srow.storyrow{padding-left:0}
+  .sim-full.upright .srow.mid{justify-content:space-between;gap:6px}
+  .sim-full.upright .harm.opp-h{display:none}
+  .sim-full.upright .midline{flex-wrap:nowrap;min-height:34px}
+  .sim-full.upright .turninfo{font-size:13px;white-space:nowrap}
+  .sim-full.upright .sim-side{max-height:24vh}
+  .sim-full.upright .sim-side .box{padding:7px}
+  .sim-full.upright .sim-side .box p{font-size:12.5px}
+  .sim-full.upright .bigbtn{padding:8px;font-size:15px}
+  .sim-full.upright{--hcw:calc(clamp(56px, 19vw, 100px) * var(--scale, 1))}
+}
+@media (orientation:portrait){.sim-full.upright .sim-side > .selbox{order:-1}}
+
+/* Phones: no side column. The next step is a round button in the corner over the hand; anything that needs an answer
+   floats just above it and can be tucked away. Holding a card opens its details with its abilities. */
+.sim-full.phone{--rail-w:0px !important;--insp-w:0px !important}
+.sim-full.phone .sim-hand{grid-column:1 / -1;padding-right:calc(var(--dock) + 16px)}
+.sim-full.phone{--dock:clamp(58px, 15vh, 72px)}
+.pdock{position:absolute;right:calc(env(safe-area-inset-right,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:70;display:flex;flex-direction:column;align-items:flex-end;pointer-events:none}
+.pdock > *{pointer-events:auto}
+.pnext{width:var(--dock);height:var(--dock);border-radius:50%;border:3px solid rgba(255,255,255,.85);background:var(--harmony,#137473);color:#fff;font:800 13px/1.05 var(--f-body);display:grid;place-content:center;gap:1px;padding:0;cursor:pointer;
+  box-shadow:0 4px 14px rgba(0,0,0,.55),0 0 0 4px rgba(72,199,195,.25);text-align:center;white-space:normal}
+.pnext small{font-size:11px;opacity:.85}
+.pnext.show{background:#3a2a48;font-size:12px}
+.pnext:active{transform:scale(.95)}
+.pbox{position:relative;width:min(300px,46vw);max-height:calc(100vh - var(--bar-h) - 20px);overflow-y:auto;background:rgba(26,18,34,.96);border:1px solid var(--tbl-line);border-radius:12px;padding:10px 12px;
+  box-shadow:0 6px 22px rgba(0,0,0,.6);font-size:13px}
+.pbox.quiet{width:auto;max-width:min(260px,46vw);padding:7px 11px;font-size:12px}
+.pbox.quiet h4{margin:0 0 2px;font-size:13px}
+.pbox h4{margin:0 26px 6px 0;font-size:14px}
+.pbox .bigbtn{padding:8px;font-size:14px}
+.pd-min{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:1px solid var(--tbl-line);background:rgba(255,255,255,.08);color:var(--tbl-ink);font-size:13px;cursor:pointer;padding:0}
+.sim-peek{pointer-events:auto;overflow-y:auto}
+.sim-peek .pk-x{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;border:1px solid var(--tbl-line);background:rgba(0,0,0,.4);color:var(--tbl-ink);font-size:18px;line-height:1;cursor:pointer;z-index:2}
+.sim-peek .ins-head{padding-right:30px}
+.sim-peek .pk-acts{margin-top:10px;border-top:1px solid var(--tbl-line);padding-top:10px}
+.sim-peek .pk-acts .acts{display:flex;flex-wrap:wrap;gap:6px}
+.modal-log{max-height:60vh;overflow-y:auto;font-size:13px}
+/* Adventure slots are card-shaped, and the Characters in them are as big as the cards in your hand. */
+.sim-full.phone .slot{--cw:var(--hcw);--ch:calc(var(--hcw) * 1.378);width:calc(var(--cw) + 6px);height:calc(var(--ch) + 6px)}
+.sim-full.phone .slot .sc.tap,.sim-full.phone .slot .sc.sel.tap{transform:rotate(90deg) scale(.73)}
+@media (orientation:portrait){
+  .sim-full.upright.phone{grid-template-rows:var(--bar-h) minmax(0,1fr) calc(var(--hcw) * 1.378 + 18px)}
+  .sim-full.upright.phone .sim-hand{grid-row:3}
+  .sim-full.upright.phone .slot{width:calc(var(--cw) + 6px);height:calc(var(--ch) + 6px)}
+  .sim-full.upright.phone .srow.adv{justify-content:center;gap:clamp(8px, 4vw, 20px)}
+  .sim-full.upright .pbox{width:min(320px,80vw)}
+  .sim-full.upright.phone{--dock:62px}
+}
+/* Held upright, what to answer floats just above the hand, so the hand stays in view (the mulligan needs it). Held
+   sideways it sits over the right end of the hand instead, where it doesn't hide your Adventure Zone. */
+@media (orientation:portrait){.sim-full.upright.phone .pdock .pbox{margin-bottom:calc(var(--hcw) * 1.378 + 14px)}}
+@media (orientation:landscape){.sim-full.phone .pbox{width:min(290px,36vw)}.sim-full.phone .pbox p{font-size:12px}}
+/* held sideways the box is short: a smaller picture keeps the ability buttons in view */
+@media (orientation:landscape){
+  .sim-full.phone .sim-peek{width:min(560px,78vw)}
+  .sim-full.phone .sim-peek .ins-img{width:min(130px,30vh)}
+  .sim-full.phone .sim-peek .tx{margin-top:4px}
+  .sim-full.phone .sim-peek .pk-acts{margin-top:6px;padding-top:6px}
+}
+/* the tutorial's right-hand boxes used to take the side column's width */
+.sim-full.phone .tut.pos-right{width:min(340px,44vw);right:calc(var(--dock) + 20px)}
+/* Public rooms list in the Play lobby */
+.pubrooms{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px}
+.pubrooms > b{font-size:13px}
+#l-pub{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto}
+.pubnote{font-size:13px;margin:0}

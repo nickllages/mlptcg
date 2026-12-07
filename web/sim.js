@@ -1594,10 +1594,16 @@ function sideHtml(seat, isOpp) {
   const mc = P.mc ? `<div class="mcbox ${P.stage ? "left" : ""}">${P.stage ? `<div class="sc small mcghost"></div>` : mcCard}<span class="lvl">Start</span></div>` : "";
   const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px"><span class="nm">${esc(P.name)} · </span>Hand ${P.hand.length}</span></div>` : "";
   const mat = bgCss(isOpp ? "oppMat" : "mat", isOpp ? SET.oppMat : SET.mat);
+  // Phones show the Scenes as one counter (upright, tapped, face-down), unless something needs a Scene tapped or picked.
+  const sceneAct = (g.pay && g.pay.seat === seat) || (boostSeat(g) === seat && canAct(seat)) || [...pk].some(k => k.startsWith(`scene:${seat}:`));
+  const hm = harmony(g, seat), up = P.scenes.filter(s => !s.f).length, fd = P.scenes.length - up, tp = P.scenes.filter(s => s.t).length;
+  const sceneBox = PHONE.matches && !sceneAct
+    ? `<button class="scenechip" data-scenes="${seat}" data-drop="scenes:${seat}" aria-label="Scenes: ${hm} Harmony to spend; ${up} face-up, ${fd} flipped face-down, ${tp} tapped" title="Harmony to spend · face-up · flipped · tapped"><b>${hm}</b><span><i class="sx up"></i>${up}<i class="sx fd"></i>${fd}<i class="sx tp"></i>${tp}</span></button>`
+    : `<div class="scenes" data-drop="scenes:${seat}"><span class="zl" style="margin-right:8px">Scenes · ${harmony(g, seat)} Harmony</span>${scenes}</div>`;
   return `<div class="side ${isOpp ? "opp" : "me"}" style="${mat}">
     <div class="srow adv">${cols.map(c => slotHtml(seat, c)).join("")}</div>
     <div class="srow storyrow">${isOpp ? "" : `<span class="zl">${esc(P.name)}</span>`}<div class="story">${mc}${stages}</div><span style="flex:1"></span>${oppHand}</div>
-    <div class="srow mid">${sdeckPile}<div class="scenes" data-drop="scenes:${seat}"><span class="zl" style="margin-right:8px">Scenes · ${harmony(g, seat)} Harmony</span>${scenes}</div><div class="piles">${piles}</div></div>
+    <div class="srow mid">${sdeckPile}${sceneBox}<div class="piles">${piles}</div></div>
   </div>`;
 }
 function phaseKey(g) { return g.phase === "discard" || g.phase === "endready" ? "end" : g.phase === "mulligan" ? "start" : g.phase; }
@@ -1632,6 +1638,10 @@ function showLogCard(id) {
   PREVIEW = id; PREVIEW_U = null;
   // If the Card details panel was hidden with the Details button, bring it back so the card can be seen.
   if (inspHidden() && $(".sim-bar .insptog") && getComputedStyle($(".sim-bar .insptog")).display !== "none") { SET.inspOff = false; saveSet(); render(); return; }
+  paintPreview();
+}
+/* Show the previewed card in the Card details panel (phones have no room for it: they hold a finger on a card). */
+function paintPreview() {
   const pv = $(".sim-insp"); if (pv) pv.innerHTML = inspHtml();
 }
 
@@ -1661,13 +1671,43 @@ function railHtml() {
   parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(g, l.m)}</div>`).join("")}</div></details>`);
   return parts.join("");
 }
+/* Phones have no side column. The next step of the turn is a small round button in the corner (like the end-turn
+   button in other phone card games); anything that needs an answer floats just above it, and can be tucked away. */
+let DOCK_MIN = null;
+const dockKey = g => [g.phase, g.turn, g.pick ? g.pick.kind + (g.pick.chosen || []).length : "", g.pay ? 1 : 0, g.ex && g.ex.cur ? g.ex.cur.i : ""].join("|");
+function dockHtml(me) {
+  const g = G, act = g.active;
+  if (g.winner != null || covered() || g.phase === "decide" || (g.phase === "mulligan" && decideAnim(g))) return "";
+  if (!g.pick && !g.pay && !g.q.length && canAct(act) && (g.phase === "main" || g.phase === "endready")) {
+    const end = g.phase === "endready" || g.turn <= 2;
+    return `<div class="pdock"><button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End<br>turn" : "Contact<small>▸</small>"}</button></div>`;
+  }
+  const body = promptHtml(me), quiet = !/<button/.test(body);
+  if (!quiet && DOCK_MIN === dockKey(g)) return `<div class="pdock"><button class="pnext show" data-do="dockmin" title="Show what to do next">Show<small>▴</small></button></div>`;
+  return `<div class="pdock"><div class="pbox ${quiet ? "quiet" : ""} ${g.ex && g.ex.cur ? "exbox" : ""}">${quiet ? "" : `<button class="pd-min" data-do="dockmin" aria-label="Tuck this away" title="Tuck away">▾</button>`}${body}</div></div>`;
+}
+/* Phones: holding a finger on a card opens its details, with its abilities and moves underneath. */
+let PEEK = null;
+function peekHtml() {
+  if (!PEEK) return "";
+  if (PEEK.u && !locate(G, PEEK.u)) { PEEK = null; return ""; }
+  PREVIEW = PEEK.id; PREVIEW_U = PEEK.u;
+  const sa = PEEK.u && SEL === PEEK.u ? selActions() : "";
+  return `<div class="sim-peek" id="sim-peek" role="dialog" aria-label="Card details"><button class="pk-x" data-do="peekclose" aria-label="Close" title="Close">×</button>${inspHtml()}${sa ? `<div class="pk-acts">${sa}</div>` : ""}</div>`;
+}
+function openLog() {
+  const me = viewSeat();
+  openModal(`<h2 style="font-size:20px;margin-bottom:10px">Game log</h2><div class="log modal-log">${G.log.slice(-120).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(G, l.m)}</div>`).join("")}</div>
+    <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Close</button></div>`);
+  const lg = $(".modal .modal-log"); if (lg) lg.scrollTop = lg.scrollHeight;
+}
 function openMenu() {
   const g = G, me = viewSeat(), live = g && canAct(me) && g.winner == null && g.phase !== "mulligan";
   const b = (k, label, cls, dis) => `<button class="btn ${cls || ""}" data-menu="${k}" ${dis ? "disabled" : ""}>${label}</button>`;
   openModal(`<h2 style="font-size:20px;margin-bottom:10px">Menu</h2>
     ${live ? `<div class="menugrp"><b>Deck and cards</b>${freeOk() ? `<div class="menubtns">${b("draw", "Draw 1")}${b("search", "Search deck")}${b("look", "Look at top cards")}${b("shuffle", "Shuffle deck")}${b("mill", "Mill 1")}${b("scene", "Add a Scene")}${b("untapall", "Untap my Scenes")}${b("coin", "Flip a coin")}</div>`
       : `<div class="menubtns">${b("coin", "Flip a coin")}</div><p class="muted" style="font-size:12px;margin:6px 0 0">Drawing, searching and moving cards by hand open up when a card says <b>Resolve by hand</b>, and in practice games. To allow them any time, turn on <b>Sandbox tools</b> in Table, sleeves and settings.</p>`}</div>` : ""}
-    <div class="menugrp"><b>Table</b><div class="menubtns">${!NET && g && !g.goldfish ? b("flip", "Switch side") : ""}${b("settings", "Table, sleeves and settings")}${g && (g.tut || NET) ? "" : b("tutorial", "How to use the simulator")}</div></div>
+    <div class="menugrp"><b>Table</b><div class="menubtns">${g && PHONE.matches ? b("log", "Game log") : ""}${UPRIGHT_OK.matches ? b("upright", upright() ? "Hold the phone sideways" : "Hold the phone upright") : ""}${!NET && g && !g.goldfish ? b("flip", "Switch side") : ""}${b("settings", "Table, sleeves and settings")}${g && (g.tut || NET) ? "" : b("tutorial", "How to use the simulator")}</div></div>
     ${live && !g.tut ? `<div class="menugrp"><div class="menubtns">${b("concede", "Concede", "danger")}</div></div>` : ""}
     <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Close</button></div>`);
   $(".modal .box").addEventListener("click", e => {
@@ -1675,6 +1715,8 @@ function openMenu() {
     const k = x.dataset.menu; closeLayer();
     if (k === "flip" || k === "settings") onDo(k);
     else if (k === "tutorial") startTutorial(null, true);
+    else if (k === "upright") { SET.upright = !upright(); saveSet(); render(); refit(); }
+    else if (k === "log") openLog();
     else onTool(k);
   });
 }
@@ -1827,7 +1869,8 @@ function boardHtml() {
   const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
   const inspOff = inspHidden();
-  return `<div class="sim-full ${inspOff ? "insp-off" : ""}" style="--scale:${SET.size}">
+  const phone = PHONE.matches;
+  return `<div class="sim-full ${inspOff ? "insp-off" : ""} ${upright() ? "upright" : ""} ${phone ? "phone" : ""}" style="--scale:${SET.size}">
     <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span>${link}<span class="sp"></span>
       <button class="sbtn sm insptog" data-do="insp" aria-pressed="${!inspOff}" title="Show or hide the Card details panel">${inspOff ? "▸ Details" : "◂ Details"}</button>
       ${!NET && !g.tut ? `<button class="sbtn sm" data-do="undo" ${HIST.length ? "" : "disabled"} aria-label="Undo">↶ Undo</button>` : ""}<button class="sbtn sm" data-do="menu" aria-haspopup="dialog">☰ Menu</button></div>
@@ -1844,15 +1887,16 @@ function boardHtml() {
     </div>
     <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
         return cardHtml(c, me, {drag: true, cls: (g.phase === "discard" && g.active === me ? "drop-ok" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
-    <aside class="sim-side">${railHtml()}</aside>
+    ${phone ? dockHtml(me) + peekHtml() : `<aside class="sim-side">${railHtml()}</aside>`}
     ${g.tut && TUT ? tutHtml() : ""}
     ${covered() ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
     <div class="rotate-msg"><div><div class="rot-ico" aria-hidden="true">⟲</div><b>Turn your phone sideways</b><span>The table is laid out for landscape.</span></div></div>
   </div>`;
 }
 function render() {
+  pubSync(); roomFloat();
   const r = root(); if (!r || !SHOWN) return;
-  setOrientation(G ? "landscape" : null);
+  setOrientation(G ? (upright() ? "portrait" : "landscape") : null);
   if (!G) { r.innerHTML = lobbyHtml(); bindLobby(); if (!NET) startLobbyPoll(); return; }
   if (G.tut) tutCheck();
   const before = new Map();
@@ -1861,6 +1905,7 @@ function render() {
   r.innerHTML = boardHtml();
   tutHighlight();
   const lg = $("#sim-log"); if (lg && atBottom) lg.scrollTop = lg.scrollHeight;
+  fitBoard();  // before the cards start sliding: the slide offsets would count as overflow and shrink the table
   if (SET.anim && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     $$("[data-u]", r).forEach(el => {
       const prev = before.get(el.dataset.u); if (!prev) return;
@@ -1868,7 +1913,6 @@ function render() {
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) el.animate([{translate: `${dx}px ${dy}px`}, {translate: "0 0"}], {duration: 260, easing: "cubic-bezier(.2,.8,.2,1)"});
     });
   }
-  fitBoard();
   if (decideAnim(G)) { clearTimeout(render.dt); render.dt = setTimeout(render, DECIDE_MS + 100 - (Date.now() - G.decide.ts)); }
   if (rvLeft(G.reveal) > 0) { clearTimeout(render.rt); render.rt = setTimeout(render, rvLeft(G.reveal) + 100); }
 }
@@ -1883,6 +1927,13 @@ let FIT = 1;
 const NARROW = matchMedia("(max-height: 560px) and (max-width: 719px)");
 const inspHidden = () => SET.inspOff !== undefined ? SET.inspOff : NARROW.matches;
 NARROW.addEventListener("change", () => { if (SET.inspOff === undefined && G && SHOWN) render(); });
+const COMPACT = matchMedia("(max-height: 560px)");
+// Phones (held either way) and other small touch screens: hold a card to read it, Scenes as a counter.
+const PHONE = matchMedia("(max-height: 560px), (pointer: coarse) and (max-width: 820px)");
+PHONE.addEventListener("change", () => { if (G && SHOWN) render(); });
+// The upright table (phones only): opponent at the top, your three columns in the middle, hand at the bottom.
+const UPRIGHT_OK = matchMedia("(pointer: coarse)");
+const upright = () => !!SET.upright && UPRIGHT_OK.matches;
 const FIT_FILL = matchMedia("(pointer: coarse), (max-height: 560px), (max-width: 760px)");
 function fitNeed(full) {
   const b = full.querySelector(".sim-board"); if (!b) return null;
@@ -1894,20 +1945,33 @@ function fitNeed(full) {
   let rW = Infinity;
   // Measured from the children's edges, since the rival's rows run right to left and spill off the left side, which
   // scrollWidth doesn't count.
-  for (const e of b.querySelectorAll(":scope > .side, :scope > .side > .srow.adv, :scope > .side > .srow.mid")) {
+  // On phones held sideways the Story shares its column with the Scene row, so it has to fit too.
+  for (const e of b.querySelectorAll(":scope > .side, :scope > .side > .srow.adv, :scope > .side > .srow.mid" + (COMPACT.matches || upright() ? ", :scope > .side > .srow.storyrow" : ""))) {
     let lo = Infinity, hi = -Infinity;
     for (const k of e.children) { const r = k.getBoundingClientRect(); if (r.width) { lo = Math.min(lo, r.left); hi = Math.max(hi, r.right); } }
     const cs = getComputedStyle(e), need = Math.max(e.scrollWidth, hi - lo + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
     if (need > e.clientWidth + 6) rW = Math.min(rW, e.clientWidth / need);
   }
+  // A side can also push wider than the board itself (its rows won't shrink below their cards), which the per-row
+  // check above can't see because the row grew with it.
+  for (const e of parts) if (e.offsetWidth > availW + 6) rW = Math.min(rW, availW / e.offsetWidth);
   // Height: each part at its natural height.
   b.classList.add("fit-measure");
   const needH = parts.reduce((a, e) => a + e.offsetHeight, 0);
   b.classList.remove("fit-measure");
   return Math.min(availH / needH, rW);
 }
+/* Android can leave the page zoomed in a little after the phone turns sideways (it keeps a zoom level from the upright
+   page, and the apps can't pinch it back). The table then covers just the part of the page that's on screen, so
+   nothing is cut off at the right or the bottom. */
+function fitViewport(full) {
+  const v = window.visualViewport, z = v && Math.abs(v.scale - 1) > 0.004;
+  Object.assign(full.style, z ? {left: v.offsetLeft + "px", top: v.offsetTop + "px", width: v.width + "px", height: v.height + "px", right: "auto", bottom: "auto"}
+    : {left: "", top: "", width: "", height: "", right: "", bottom: ""});
+}
 function fitBoard() {
   const full = $(".sim-full"); if (!full) return;
+  fitViewport(full);
   const fill = FIT_FILL.matches, want = fill ? Math.min(1, SET.size) : SET.size;
   let f = FIT;
   for (let i = 0; i < 8; i++) {
@@ -1926,7 +1990,7 @@ let fitT = 0, fitT2 = 0;
 const refit = () => { clearTimeout(fitT); clearTimeout(fitT2); fitT = setTimeout(fitBoard, 80); fitT2 = setTimeout(fitBoard, 600); };
 addEventListener("resize", refit);
 addEventListener("orientationchange", refit);
-if (window.visualViewport) visualViewport.addEventListener("resize", refit);
+if (window.visualViewport) { visualViewport.addEventListener("resize", refit); visualViewport.addEventListener("scroll", refit); }
 if (window.ResizeObserver) new ResizeObserver(refit).observe(document.documentElement);  // catches every size change
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);  // label heights change once fonts arrive
 
@@ -1981,8 +2045,8 @@ function lobbyHtml() {
   const name = SET.name || (H.S.me ? H.S.me.username : "");
   if (LOBBY.view === "wait" && NET) {
     const s0 = NET.seats && NET.seats[0], s1 = NET.seats && NET.seats[1];
-    const status = NET.seat === 0 ? (s1 ? `<b>${esc(s1.name)}</b> joined with ${esc((s1.deck || {}).name || "a deck")}.` : "Waiting for your friend to join…") : `Joined <b>${esc((s0 || {}).name || "your friend")}</b>'s room.`;
-    return `<div class="head"><div><h1>Online table</h1><p>${NET.seat === 0 ? "Send this room code to your friend. They open Play on the MLPTCG site or app, enter it under <b>Join with a code</b>, and press Join. Keep this page open while you play." : "Connected. The host starts the game."}</p></div></div>
+    const status = NET.seat === 0 ? (s1 ? `<b>${esc(s1.name)}</b> joined with ${esc((s1.deck || {}).name || "a deck")}.` : NET.pub ? "Listed under <b>Public rooms</b>. Waiting for someone to join…" : "Waiting for your friend to join…") : `Joined <b>${esc((s0 || {}).name || "your friend")}</b>'s room.`;
+    return `<div class="head"><div><h1>Online table</h1><p>${NET.seat === 0 ? (NET.pub ? "Your room is in the public list on everyone's Play page, so anyone can join it. You can also send a friend the code. Keep this page open." : "Send this room code to your friend. They open Play on the MLPTCG site or app, enter it under <b>Join with a code</b>, and press Join. Keep this page open while you play.") : "Connected. The host starts the game."}</p></div></div>
       <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${status}</p>
       ${NET.seat === 0 ? `<div class="form" style="margin-top:10px"><label>Who goes first${firstSel("l-nfirst", LOBBY.first, true)}</label><label>Match${boSel("l-nbo", LOBBY.bo)}</label></div>` : ""}
       ${NET.seat === 0 ? `<div class="btnrow go-row"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
@@ -1997,11 +2061,12 @@ function lobbyHtml() {
           <label id="l-first-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Who goes first${firstSel("l-first", LOBBY.first)}</label>
           <label id="l-bo-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Match${boSel("l-bo", LOBBY.bo)}</label>
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
-      <div class="pane"><h2>Play a friend online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: create a room and send your friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
+      <div class="pane"><h2>Play online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: open a public room that anyone can join, join one from the list, or make a private room and send a friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
           ${H.S.me && H.S.online && !H.S.cloud ? `<div id="l-online">${onlineHtml()}</div>` : ""}
           <label>Your name<input id="l-name" value="${esc(name)}" placeholder="Name shown at the table" ${H.S.me ? "readonly" : ""}></label>
-          <div class="btnrow"><button class="btn primary" id="l-create">Create a room</button></div>
+          <div class="btnrow"><button class="btn primary" id="l-createpub">Create a public room</button><button class="btn" id="l-create">Private room (code only)</button></div>
+          ${window.MLPCloud && MLPCloud.on() ? `<div class="pubrooms"><b>Public rooms</b><div id="l-pub">${pubHtml()}</div></div>` : ""}
           <label>Or join with a code<input id="l-code" placeholder="e.g. K7Q2M" maxlength="5" style="text-transform:uppercase;letter-spacing:.2em"></label>
           <div class="err" id="l-nerr"></div><button class="btn" id="l-join">Join</button></div></div>
       <div class="pane"><h2>Harmony payment</h2><p>How Scenes get tapped when you play a card.</p>
@@ -2040,27 +2105,89 @@ function bindLobby() {
   });
   on("l-tutorial", "click", () => startTutorial(null, true));
   const nameVal = () => { if (H.S.me) return H.S.me.username; const v = ($("#l-name").value || "").trim().slice(0, 24) || "Player"; SET.name = v; saveSet(); return v; };
-  on("l-create", "click", () => {
+  const host = pub => {
     const o = opt($("#l-ndeck").value), d = o && o.deck(); const err = deckCheck(d); if (err) { $("#l-nerr").textContent = err; return; }
     const nm = nameVal();
     gate(async () => {
-      const b = $("#l-create"); if (b) { b.disabled = true; b.textContent = "Opening a room…"; }
-      try { await p2pHost(nm, {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}); }
-      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b) { b.disabled = false; b.textContent = "Create a room"; } }
+      const b = $(pub ? "#l-createpub" : "#l-create"), was = b && b.textContent; if (b) { b.disabled = true; b.textContent = "Opening a room…"; }
+      try { await p2pHost(nm, {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}); if (pub && NET && NET.seat === 0) { NET.pub = true; render(); } }
+      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b) { b.disabled = false; b.textContent = was; } }
     });
-  });
-  on("l-join", "click", () => {
+  };
+  on("l-create", "click", () => host(false));
+  on("l-createpub", "click", () => host(true));
+  const join = (code, b) => {
     const o = opt($("#l-ndeck").value), d = o && o.deck(); const err = deckCheck(d); if (err) { $("#l-nerr").textContent = err; return; }
-    const code = ($("#l-code").value || "").trim().toUpperCase(); if (code.length !== 5) { $("#l-nerr").textContent = "Room codes have 5 characters."; return; }
+    if (!/^[A-Z2-9]{5}$/.test(code)) { $("#l-nerr").textContent = "Room codes have 5 characters."; return; }
     const nm = nameVal();
     gate(async () => {
-      const b = $("#l-join"); if (b) { b.disabled = true; b.textContent = "Connecting…"; }
+      const was = b && b.textContent; if (b) { b.disabled = true; b.textContent = "Connecting…"; }
       try { await p2pJoin(code, nm, {name: d.name, mc: d.mc, main: d.main, scene: d.scene, story: d.story}); }
-      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b) { b.disabled = false; b.textContent = "Join"; } }
+      catch (e) { const ne = $("#l-nerr"); if (ne) ne.textContent = e.message; else toast(e.message); if (b && b.isConnected) { b.disabled = false; b.textContent = was; } }
     });
-  });
+  };
+  on("l-join", "click", () => join(($("#l-code").value || "").trim().toUpperCase(), $("#l-join")));
+  on("l-pub", "click", e => { const b = e.target.closest("[data-pub]"); if (b) join(b.dataset.pub, b); });
   on("l-cancel", "click", leave);
   on("l-startnet", "click", startNetGame);
+}
+
+/* ================= Public rooms =================
+   A live list of rooms waiting for an opponent, on everyone's Play page (website, PC and phone apps alike). A public
+   room's host lists it while it waits; it drops off the list once someone joins, the host cancels, or the host's page
+   closes. Joining still goes device to device like any room; the list only shares the code, name and deck name. */
+let PUB = null;
+LOBBY.pub = null;
+function pubSync() {
+  const want = (SHOWN || (NET && NET.pub)) && !G && window.MLPCloud && MLPCloud.on();
+  if (want && !PUB) { PUB = MLPCloud.roomBoard(list => { LOBBY.pub = list; renderPub(); }); }
+  if (!want && PUB) { PUB.close(); PUB = null; LOBBY.pub = null; }
+  if (!PUB) return;
+  const N = NET, open = N && N.p2p && N.seat === 0 && N.pub && !(N.seats && N.seats[1]);
+  if (open) PUB.track({code: N.code, name: String((N.seats[0] || {}).name || "Player").slice(0, 24), deck: String(((N.seats[0] || {}).deck || {}).name || "").slice(0, 48), proto: P2P_PROTO, ts: N.pubTs || (N.pubTs = Date.now())});
+  else PUB.untrack();
+}
+function pubHtml() {
+  const L = LOBBY.pub;
+  if (!L) return `<p class="muted pubnote">Looking for open rooms…</p>`;
+  const rows = L.filter(r => /^[A-Z2-9]{5}$/.test(String(r.code || ""))).sort((a, b) => (a.ts || 0) - (b.ts || 0)).slice(0, 30);
+  if (!rows.length) return `<p class="muted pubnote">No open rooms right now. Create a public room and anyone can join it.</p>`;
+  const ago = t => { const m = Math.max(0, Math.round((Date.now() - (+t || Date.now())) / 60000)); return m < 1 ? "just opened" : m === 1 ? "open 1 minute" : `open ${m} minutes`; };
+  return rows.map(r => { const ok = r.proto === P2P_PROTO;
+    return `<div class="saved"><div class="nm"><b>${esc(String(r.name || "Player").slice(0, 24))}</b><span>${esc(String(r.deck || "A deck").slice(0, 48))} · ${ok ? ago(r.ts) : "different version of MLPTCG"}</span></div><button class="btn small ${ok ? "primary" : ""}" data-pub="${esc(r.code)}" ${ok ? "" : "disabled"}>Join</button></div>`; }).join("");
+}
+function renderPub() { const el = $("#l-pub"); if (el) el.innerHTML = pubHtml(); }
+
+/* An open room doesn't keep you on the Play page. Elsewhere in the app a small floating box shows the room; when someone
+   joins (or the host starts the game) it flashes, so you know to go back. */
+let FLOAT_KEY = "";
+function roomFloat() {
+  let el = document.getElementById("room-float");
+  const N = NET;
+  if (!N || SHOWN) { if (el) el.remove(); FLOAT_KEY = ""; return; }
+  const host = N.seat === 0, s0 = N.seats && N.seats[0], s1 = N.seats && N.seats[1];
+  const key = G ? (G.winner != null ? "over" : "game") : host ? (s1 ? "joined" : "wait") : (N.lost ? "lost" : "guest");
+  const ready = key === "joined" || key === "game";
+  const title = {over: "Your online game is over", game: host ? "Your online game is on" : "The game has started!", joined: `${String((s1 || {}).name || "Someone").slice(0, 24)} joined your room!`,
+    wait: "Your room is open", guest: `In ${String((s0 || {}).name || "a friend").slice(0, 24)}'s room`, lost: "Lost the connection to the room"}[key];
+  const sub = {over: "Go back for a rematch or to leave the table.", game: "Your opponent is waiting at the table.", joined: "Go back and start the game.",
+    wait: `Code ${N.code} · ${N.pub ? "listed in Public rooms" : "waiting for your friend"}`, guest: "Waiting for the host to start…", lost: "Go back to reconnect."}[key];
+  if (!el) {
+    el = document.createElement("div"); el.id = "room-float"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+    el.addEventListener("click", e => {
+      const b = e.target.closest("[data-rf]"); if (!b) return;
+      if (b.dataset.rf === "go") location.hash = "play";
+      else if (b.dataset.rf === "close") leave();
+    });
+    document.body.appendChild(el);
+  }
+  if (key !== FLOAT_KEY) {
+    if (ready && FLOAT_KEY) { try { navigator.vibrate && navigator.vibrate([180, 90, 180]); } catch {} }
+    FLOAT_KEY = key;
+    el.className = "room-float" + (ready ? " ready" : "");
+    el.innerHTML = `<span class="rf-dot" aria-hidden="true"></span><div class="rf-txt"><b>${esc(title)}</b><span>${esc(sub)}</span></div>
+      <button class="btn small ${ready ? "primary" : ""}" data-rf="go">${ready ? "Go back" : "Open"}</button>${host && !G ? `<button class="btn small icon" data-rf="close" aria-label="Close the room" title="Close the room">✕</button>` : ""}`;
+  }
 }
 
 /* ================= Signed-in lobby: online players, challenges, games in progress ================= */
@@ -2209,7 +2336,7 @@ function onDrop(u, target) {
 }
 function onCardClick(el) {
   const g = G; const u = el.dataset.u; const ref = el.dataset.ref || (el.closest("[data-ref]") || {}).dataset?.ref;
-  if (el.dataset.id) { PREVIEW = el.dataset.id; PREVIEW_U = el.dataset.u || null; }
+  if (el.dataset.id) { PREVIEW = el.dataset.id; PREVIEW_U = el.dataset.u || null; paintPreview(); }
   if (g.pick && g.pick.kind === "pick" && canAct(g.pick.owner) && ref) {
     const [z, s, rest] = ref.split(":"); const r = (z === "adv" || z === "item") ? {z, s: +s, col: +rest} : {z: z === "scene" ? "scene" : z, s: +s, u: rest};
     if (g.pick.cand.some(x => refKey(x) === refKey(r))) { commit(gg => resolvePick(gg, r)); return; }
@@ -2288,6 +2415,8 @@ function onDo(a) {
   if (a === "leave") { if (g && g.tut) { leave(); return; } if (NET || (g && g.winner == null && !confirmLeave)) { confirmLeaveModal(); return; } leave(); return; }
   if (a === "settings") { openSettings(); return; }
   if (a === "menu") { openMenu(); return; }
+  if (a === "peekclose") { PEEK = null; SEL = null; render(); return; }
+  if (a === "dockmin") { DOCK_MIN = DOCK_MIN === dockKey(g) ? null : dockKey(g); render(); return; }
   if (a === "reconnect") { p2pReconnect(); return; }
   if (a === "undo") { onTool("undo"); return; }
   if (a === "zoom") { if (PREVIEW) openModal(`<div class="zoomcard ${isLand(PREVIEW) ? "land" : ""}">${isLand(PREVIEW) && CN(PREVIEW).img ? `<img src="${esc(CN(PREVIEW).img)}" alt="${esc(CN(PREVIEW).name)}">` : art(PREVIEW)}</div><div class="btnrow" style="justify-content:center"><button class="btn primary" data-close>Close</button></div>`); return; }
@@ -2366,6 +2495,35 @@ function reorderHand(d, x) {
   render();
 }
 
+/* Phones: no Card details panel and no side column. Holding a finger on a card opens its details with its abilities
+   and moves (Play, Use [Tap] ability, Make a Plan…) and stays open until you tap outside it. A quick tap still selects
+   the card, and moving the finger cancels (it's a drag or a scroll). */
+let peekT = 0, peekAt = null, peekHeld = false;
+function peekCancel() { clearTimeout(peekT); peekAt = null; }
+document.addEventListener("pointerdown", e => {
+  if (!SHOWN || !G || !PHONE.matches) return;
+  const el = e.target.closest("#sim-root [data-id], #sim-root [data-hover]"); if (!el || el.closest("#sim-peek")) return;
+  const id = el.dataset.id || el.dataset.hover; if (!id) return;
+  peekCancel(); peekAt = [e.clientX, e.clientY];
+  peekT = setTimeout(() => {
+    peekAt = null;
+    if (drag && drag.started) return;
+    drag = null;  // held, not dragged
+    const u = el.dataset.u || null, L = u && locate(G, u);
+    PEEK = {id, u: L ? u : null}; peekHeld = true; PREVIEW = id; PREVIEW_U = PEEK.u;
+    if (L && canAct(L.s) && L.z !== "plan") SEL = u;
+    render();
+  }, 320);
+});
+document.addEventListener("pointermove", e => {
+  if (peekAt && Math.hypot(e.clientX - peekAt[0], e.clientY - peekAt[1]) > 12) peekCancel();
+});
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => {
+  peekCancel();
+  if (peekHeld) { peekHeld = false; suppressClick = true; setTimeout(() => suppressClick = false, 400); }
+}, true);
+document.addEventListener("contextmenu", e => { if (SHOWN && G && PHONE.matches && e.target.closest("#sim-root")) e.preventDefault(); });
+
 /* Pointer-based drag and drop (mouse, pen and touch) */
 let drag = null;
 document.addEventListener("pointerdown", e => {
@@ -2412,9 +2570,12 @@ let suppressClick = false;
 document.addEventListener("click", e => {
   if (!SHOWN || !G || suppressClick) return;
   const r = root(); if (!r || !r.contains(e.target)) return;
+  if (PEEK && !e.target.closest("#sim-peek")) { PEEK = null; SEL = null; render(); return; }
   const dob = e.target.closest("[data-do]"); if (dob) { onDo(dob.dataset.do); return; }
   const lc = e.target.closest("[data-logcard]"); if (lc) { showLogCard(lc.dataset.logcard); return; }
-  const sb = e.target.closest("[data-sel]"); if (sb) { onSel(sb.dataset.sel); return; }
+  const chip = e.target.closest("[data-scenes]");
+  if (chip) { const s = +chip.dataset.scenes; pickModal(`${G.p[s].name}'s Scenes`, G.p[s].scenes.slice(), s, []); return; }
+  const sb = e.target.closest("[data-sel]"); if (sb) { PEEK = null; onSel(sb.dataset.sel); return; }
   const tb = e.target.closest("[data-tool]"); if (tb) { onTool(tb.dataset.tool); return; }
   const ab = e.target.closest("[data-abil]");
   if (ab) { const [k, s, col] = ab.dataset.abil.split(":"); commit(gg => tapAbility(gg, +s, +col, k)); return; }
@@ -2443,14 +2604,14 @@ document.addEventListener("click", e => {
   const slot = e.target.closest(".slot[data-ref]");
   if (slot && G.pick) { onCardClick(slot); return; }
   if (slot && SEL && TT.has(slot.dataset.ref)) { const u = SEL; SEL = null; onDrop(u, slot.dataset.drop); return; }
-  if (SEL && !e.target.closest(".sim-side, .sim-insp, .sim-bar, .tut")) { SEL = null; render(); }
+  if (SEL && !e.target.closest(".sim-side, .sim-insp, .sim-bar, .tut, .pdock")) { SEL = null; render(); }
 });
 document.addEventListener("mouseover", e => {
   if (!SHOWN || !G) return;
   if (drag && drag.started) return;
-  const el = e.target.closest("#sim-root [data-id], #sim-root [data-hover]"); if (!el || el.closest(".sim-insp")) return;
+  const el = e.target.closest("#sim-root [data-id], #sim-root [data-hover]"); if (!el || el.closest(".sim-insp, .insbox")) return;
   const id = el.dataset.id || el.dataset.hover;
-  if (id && id !== PREVIEW) { PREVIEW = id; PREVIEW_U = el.dataset.u || null; const pv = $(".sim-insp"); if (pv) pv.innerHTML = inspHtml(); }
+  if (id && id !== PREVIEW) { PREVIEW = id; PREVIEW_U = el.dataset.u || null; paintPreview(); }
 });
 document.addEventListener("toggle", e => {
   const d = e.target; if (!(d instanceof HTMLDetailsElement) || !d.closest("#sim-root")) return;
@@ -2491,12 +2652,12 @@ async function gate(run) {
 }
 const TUT_STEPS = [
   {t: "Welcome to the table", b: "This is a practice game for learning the controls. Your side is the bottom half; your rival sits at the top.", hl: ".sim-board"},
-  {t: "Read any card", pos: "right", b: "Whenever you tap a card (or point at it with a mouse), its picture, cost, Inspiration and text show in the panel on the left. Tap the picture there to see it bigger.", hl: ".sim-insp", wait: () => !!PREVIEW, doText: "Tap any card on the table."},
+  {t: "Read any card", pos: () => PHONE.matches ? "" : "right", b: () => PHONE.matches ? "Hold your finger on any card to read it: its picture, cost, Inspiration and text, with its abilities and moves underneath. Tap outside the box to close it." : "Whenever you tap a card (or point at it with a mouse), its picture, cost, Inspiration and text show in the panel on the left. Tap the picture there to see it bigger.", hl: () => PHONE.matches ? ".sim-hand" : ".sim-insp", wait: () => !!PREVIEW, doText: () => PHONE.matches ? "Hold your finger on any card." : "Tap any card on the table."},
   {t: "Pick a card to play", pos: "right", b: "Your hand is along the bottom. Swipe sideways to scroll it.", hl: g => g.tutCheap ? `.sim-hand [data-u="${g.tutCheap}"]` : ".sim-hand", wait: g => { const L = SEL && locate(g, SEL); return !!(L && L.z === "hand" && CN(L.card.id).type === "character"); }, doText: "Tap the glowing Character in your hand."},
-  {t: "Play it", b: "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
+  {t: "Play it", b: () => PHONE.matches ? "Tap a glowing empty slot, or drag the card up onto the board. Holding a card also shows a Play button." : "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
   {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes"},
   {t: "Your Story", pos: "right", b: "These four cards are your Story. Your Main Character stands on the Stage it has reached; get through all four to win. The face-down cards tucked under them are Plans: they block your rival from promoting until they're Intervened.", hl: ".side.me .story"},
-  {t: "The next-step button", pos: "left", b: "The big button on the right always does the next step of your turn: Go to Contact, Resolve Contact, End turn and so on.", hl: ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the big button to end this turn."},
+  {t: "The next-step button", pos: "left", b: () => PHONE.matches ? "The round button in the corner always does the next step of your turn: Contact, End turn and so on. Anything you need to answer pops up just above it." : "The big button on the right always does the next step of your turn: Go to Contact, Resolve Contact, End turn and so on.", hl: () => PHONE.matches ? ".pnext" : ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the next-step button to end this turn."},
   {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Promotes your Story or Intervenes a Plan (the Plan is revealed to both players).", hl: ".midline"},
   {t: "Menu and Undo", pos: "left", b: "☰ Menu holds the extras: draw, search your deck, shuffle, flip a coin, table and sleeve styles, concede, and this tutorial. In solo games ↶ Undo takes back your last move.", hl: "[data-do=menu], [data-do=undo]"},
   {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else shows up on the right with the card text.", final: true}
@@ -2520,9 +2681,9 @@ function startTutorial(after, replay) {
 }
 function tutCheck() { while (TUT && G && G.tut && TUT_STEPS[TUT.i].wait && TUT_STEPS[TUT.i].wait(G)) TUT.i++; }
 function tutHtml() {
-  const st = TUT_STEPS[TUT.i];
-  return `<div class="tut ${st.pos ? "pos-" + st.pos : ""}" role="dialog" aria-live="polite" aria-label="Tutorial"><div class="tut-n">Tutorial · ${TUT.i + 1} of ${TUT_STEPS.length}</div><h3>${st.t}</h3><p>${st.b}</p>
-    ${st.wait ? `<p class="tut-do">${st.doText}</p><div class="tut-row"><button class="tut-skip" data-do="tutnext">Skip this step</button></div>` : `<div class="tut-row"><button class="sbtn go" data-do="tutnext">${st.final ? "Start playing" : "Next"}</button></div>`}
+  const st = TUT_STEPS[TUT.i], pos = typeof st.pos === "function" ? st.pos() : st.pos, body = typeof st.b === "function" ? st.b() : st.b;
+  return `<div class="tut ${pos ? "pos-" + pos : ""}" role="dialog" aria-live="polite" aria-label="Tutorial"><div class="tut-n">Tutorial · ${TUT.i + 1} of ${TUT_STEPS.length}</div><h3>${st.t}</h3><p>${body}</p>
+    ${st.wait ? `<p class="tut-do">${typeof st.doText === "function" ? st.doText() : st.doText}</p><div class="tut-row"><button class="tut-skip" data-do="tutnext">Skip this step</button></div>` : `<div class="tut-row"><button class="sbtn go" data-do="tutnext">${st.final ? "Start playing" : "Next"}</button></div>`}
     ${TUT.replay && !st.final ? `<button class="tut-skip tut-end" data-do="tutend">End tutorial</button>` : ""}</div>`;
 }
 function tutHighlight() {
@@ -2541,23 +2702,31 @@ function finishTutorial() {
 
 /* ================= Landscape on phones ================= */
 let ORIENT = null, FS_BY_US = false;
+// The apps hide Android's status and navigation bars at the table (swipe in from an edge to see them), so the game
+// gets the whole screen. They come back when the player leaves the table.
+function immersive(on) {
+  const sb = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.SystemBars; if (!sb) return;
+  Promise.resolve().then(() => on ? sb.hide() : sb.show()).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && ORIENT) immersive(true); });
 const soPlugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation) || null;
 function setOrientation(want) {
   if (ORIENT === want) return; ORIENT = want;
+  immersive(!!want);
   const so = soPlugin();
-  if (so) { Promise.resolve(want ? so.lock({orientation: "landscape"}) : so.unlock()).catch(() => {}); return; }
+  if (so) { Promise.resolve(want ? so.lock({orientation: want}) : so.unlock()).catch(() => {}); return; }
   if (!want && FS_BY_US) { FS_BY_US = false; try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch {} if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
 }
 /* Browsers only lock orientation in full screen, and only from a tap; iOS Safari can't, so it shows the rotate hint instead. */
 function webLandscape() {
   if (soPlugin() || !matchMedia("(pointer: coarse)").matches || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-  document.documentElement.requestFullscreen({navigationUI: "hide"}).then(() => { FS_BY_US = true; return screen.orientation && screen.orientation.lock ? screen.orientation.lock("landscape") : null; }).catch(() => {});
+  document.documentElement.requestFullscreen({navigationUI: "hide"}).then(() => { FS_BY_US = true; return screen.orientation && screen.orientation.lock ? screen.orientation.lock(upright() ? "portrait" : "landscape") : null; }).catch(() => {});
 }
 
 /* ================= Public ================= */
 window.HDLSim = {
   show() { SHOWN = true; render(); },
-  hide() { SHOWN = false; stopLobbyPoll(); setOrientation(null); },
+  hide() { SHOWN = false; stopLobbyPoll(); pubSync(); roomFloat(); setOrientation(null); },
   tutorial() { SHOWN = true; startTutorial(null, true); },
   _state: () => G, _parse: parse, _commit: commit,
   _tut: () => TUT, _tutDone: tutDone,
