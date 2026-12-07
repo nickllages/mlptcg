@@ -2081,7 +2081,8 @@ function fitNeed(full) {
   }
   // A side can also push wider than the board itself (its rows won't shrink below their cards), which the per-row
   // check above can't see because the row grew with it.
-  for (const e of parts) if (e.offsetWidth > availW + 6) rW = Math.min(rW, availW / e.offsetWidth);
+  // (Only the sides: the turn bar's text doesn't scale with the cards, so shrinking them can't make it fit.)
+  for (const e of parts) if (e.matches(".side") && e.offsetWidth > availW + 6) rW = Math.min(rW, availW / e.offsetWidth);
   // Height: each part at its natural height.
   b.classList.add("fit-measure");
   const needH = parts.reduce((a, e) => a + e.offsetHeight, 0);

@@ -761,3 +761,10 @@ details.logbox .log{margin-top:7px}
 .sim-full{--contact:#ff4f7b}
 .slot.cur{border-color:var(--contact);box-shadow:0 0 0 2px var(--contact),0 0 26px rgba(255,79,123,.5)}
 .exbox{border-color:var(--contact)}
+
+/* The turn bar never makes the table wider than the screen (its text doesn't shrink with the cards, so a too-wide
+   bar used to shrink every card to the minimum on narrow phones). On narrow phones only the current step shows. */
+.sim-board{grid-template-columns:minmax(0,1fr)}
+.sim-board > .midline{min-width:0;overflow:hidden}
+@media (max-width:430px){.sim-full.upright .midline .phases span:not(.on){display:none}}
+@media (max-width:430px){.sim-full.upright .opphand .zl .nm{display:none}.sim-full.upright .opphand .zl{white-space:nowrap}}
