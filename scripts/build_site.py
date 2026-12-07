@@ -25,8 +25,10 @@ TEXT = (".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".svg", ".md")
 
 
 def native_build():
-    """The Android versionCode. Web updates are only offered to apps at least this new (update.json's minNative)."""
-    m = re.search(r"versionCode\s+(\d+)", open(GRADLE, encoding="utf-8").read()) if os.path.exists(GRADLE) else None
+    """Web updates are only offered to apps at least this new (update.json's minNative): the "webMinNative" number noted
+    in build.gradle, or the versionCode when there's none."""
+    src = open(GRADLE, encoding="utf-8").read() if os.path.exists(GRADLE) else ""
+    m = re.search(r"webMinNative\s+(\d+)", src) or re.search(r"versionCode\s+(\d+)", src)
     return int(m.group(1)) if m else 1
 
 

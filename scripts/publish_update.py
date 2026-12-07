@@ -9,9 +9,10 @@ command updates the website and every installed app, with no new download from t
 
 GitHub Pages takes a minute or two to go live, and caches files for up to 10 minutes.
 
-When you add or update a native plugin (anything in mobile/package.json), raise versionCode in
-mobile/android/app/build.gradle and ship a new build through the store: web updates are only
-offered to apps whose versionCode is at least update.json's minNative.
+When you add or update a native plugin (anything in mobile/package.json), raise versionCode and the
+"webMinNative" note in mobile/android/app/build.gradle and ship a new build through the store: web
+updates are only offered to apps whose versionCode is at least update.json's minNative (webMinNative).
+A new build that only changes native looks (such as the icon) raises versionCode alone.
 """
 import argparse
 import os
