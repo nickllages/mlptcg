@@ -2,7 +2,7 @@
 
 Only website files go in (HTML, JS, CSS, card art, icons, card/deck/price data). No server code, no
 database, no config. Without the server the site runs browsing, consensus, top decks, the deck builder
-(decks saved in the browser) and solo play; accounts, collections, the AI and online play show a note.
+(decks saved in the browser) and solo play; accounts, collections and online play show a note.
 
     python scripts/build_site.py
 """

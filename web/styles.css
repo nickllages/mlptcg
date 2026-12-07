@@ -270,7 +270,7 @@ tbody tr:hover{background:var(--sunk)}
 .modal .box{background:var(--bg);border-radius:14px;padding:18px;width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:var(--shadow);position:relative;z-index:51}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 
-/* ---------- Additions: account, combobox, collection, assistant ---------- */
+/* ---------- Additions: account, combobox, collection ---------- */
 .userbtn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap}
 .userbtn.signed{border-color:var(--accent);color:var(--accent)}
 .combo{position:relative;flex:1 1 320px;max-width:520px}
@@ -384,7 +384,7 @@ tbody tr:hover{background:var(--sunk)}
 .pal .pn{display:flex;flex-direction:column;min-width:0}
 .pal .pn b{font-size:14px}
 .pal .pn small{font-size:12px;color:var(--muted)}
-/* The palette's second colour: Harmony costs and the assistant's status tag */
+/* The palette's second colour: Harmony costs */
 .hcost,.row .nm .hcost{color:var(--harmony);font-weight:700}
 /* Password boxes: Show / Hide inside the box, Caps Lock note under it, help after a failed sign-in in an app */
 .pwwrap{position:relative;display:block}
