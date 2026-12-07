@@ -791,3 +791,4 @@ details.logbox .log{margin-top:7px}
 .slot .pres{position:relative;width:26px;height:26px;border-radius:50%;background:rgba(20,10,30,.88);border:1.5px solid #f6c35b;display:grid;place-items:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .slot .pres svg{width:19px;height:19px;display:block}
 .slot .pres b{position:absolute;right:-5px;bottom:-5px;min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:#f6c35b;color:#2a1200;font-size:10px;line-height:15px;text-align:center;font-weight:800}
+.slot .pres.treaticon{border-color:#F28C28}

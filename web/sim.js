@@ -1026,18 +1026,22 @@ function unwrap(g, s, sl, k) {
   fire(g, "unwrap", {seat: s, u: sl.c.u});
   return true;
 }
-/* Tokens on a Character: Presents as little gift-box icons (coloured for their pony, with a count when stacked),
-   other tokens (Treat) as a labelled pill. */
+/* Tokens on a Character as little icons: a candy for a Treat, gift boxes for Presents (coloured for their pony, with a
+   count when stacked). Any other token shows as a labelled pill. */
 const PRESENT_COLORS = {"Twilight Sparkle": ["#A66BD3", "#F45B9A"], "Fluttershy": ["#F7E07A", "#F49AC2"], "Pinkie Pie": ["#F49AC2", "#34B8E6"],
   "Applejack": ["#F5A54A", "#D9363E"], "Rainbow Dash": ["#6CC6F0", "#E8433A"], "Rarity": ["#F3F1FA", "#5B4BB7"]};
 function giftSvg(k) {
   const [box, rib] = PRESENT_COLORS[k.replace(/'s Present$/i, "")] || ["#F28C28", "#fff3d6"];
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2C10.4 3.6 6.6 3.4 6.6 5.4S10 7.2 12 7.2zm0 0c1.6-3.6 5.4-3.8 5.4-1.8S14 7.2 12 7.2z" fill="none" stroke="${rib}" stroke-width="1.7" stroke-linejoin="round"/><rect x="4" y="11" width="16" height="10" rx="1.6" fill="${box}"/><rect x="3" y="7.4" width="18" height="4.6" rx="1.3" fill="${box}" stroke="rgba(0,0,0,.18)" stroke-width=".6"/><rect x="10.6" y="7.4" width="2.8" height="13.6" fill="${rib}"/></svg>`;
 }
+// A Treat: a wrapped candy.
+const TREAT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 12 2.6 8.4v7.2zM16.8 12l4.6-3.6v7.2z" fill="#FFB347" stroke="#7a3b00" stroke-width=".8" stroke-linejoin="round"/><circle cx="12" cy="12" r="5.4" fill="#F28C28" stroke="#7a3b00" stroke-width=".8"/><path d="M9.2 9.6c1.4 1.6 4.2 3.2 5.8 2.6M9 13.2c1.6 1.4 3.8 2 5.4 1.2" fill="none" stroke="#FFE3B8" stroke-width="1.3" stroke-linecap="round"/></svg>`;
 function tokHtml(sl) {
-  const ks = Object.keys(sl.tok || {}).filter(k => sl.tok[k]), pres = ks.filter(isPresent), other = ks.filter(k => !isPresent(k));
-  const icons = pres.length ? `<div class="presents">${pres.map(k => `<span class="pres" title="${esc(k)}${sl.tok[k] > 1 ? ` ×${sl.tok[k]}` : ""}" aria-label="${esc(k)}${sl.tok[k] > 1 ? `, ${sl.tok[k]}` : ""}">${giftSvg(k)}${sl.tok[k] > 1 ? `<b>${sl.tok[k]}</b>` : ""}</span>`).join("")}</div>` : "";
-  return icons + other.map((t, i) => `<span class="treat" style="top:${(pres.length ? 22 : -8) + i * 20}px">${esc(t)}${sl.tok[t] > 1 ? ` ×${sl.tok[t]}` : ""}</span>`).join("");
+  const ks = Object.keys(sl.tok || {}).filter(k => sl.tok[k]);
+  const icon = k => k === "Treat" ? TREAT_SVG : isPresent(k) ? giftSvg(k) : "";
+  const iconKs = ks.filter(k => icon(k)).sort((a, b) => (b === "Treat") - (a === "Treat")), other = ks.filter(k => !icon(k));
+  const icons = iconKs.length ? `<div class="presents">${iconKs.map(k => `<span class="pres${k === "Treat" ? " treaticon" : ""}" title="${esc(k)}${sl.tok[k] > 1 ? ` ×${sl.tok[k]}` : ""}" aria-label="${esc(k)}${sl.tok[k] > 1 ? `, ${sl.tok[k]}` : ""}">${icon(k)}${sl.tok[k] > 1 ? `<b>${sl.tok[k]}</b>` : ""}</span>`).join("")}</div>` : "";
+  return icons + other.map((t, i) => `<span class="treat" style="top:${(iconKs.length ? 22 : -8) + i * 20}px">${esc(t)}${sl.tok[t] > 1 ? ` ×${sl.tok[t]}` : ""}</span>`).join("");
 }
 /* Unwrapping always asks first, in a Yes/No popup: at the beginning of your turn for each of your Presents
    ("At the beginning of each turn, you can Unwrap this Present"), and when another card's effect Unwraps one
