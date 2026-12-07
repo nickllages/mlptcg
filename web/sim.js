@@ -2815,13 +2815,13 @@ const TUT_STEPS = [
   {t: "Welcome to the table", b: "This is a practice game for learning the controls. Your side is the bottom half; your rival sits at the top.", hl: ".sim-board"},
   {t: "Read any card", pos: () => PHONE.matches ? "" : "right", b: () => PHONE.matches ? "Hold your finger on any card to read it: its picture, cost, Inspiration and text, with its abilities and moves underneath. Tap outside the box to close it." : "Whenever you tap a card (or point at it with a mouse), its picture, cost, Inspiration and text show in the panel on the left. Tap the picture there to see it bigger.", hl: () => PHONE.matches ? ".sim-hand" : ".sim-insp", wait: () => !!PREVIEW, doText: () => PHONE.matches ? "Hold your finger on any card." : "Tap any card on the table."},
   {t: "Pick a card to play", pos: "right", b: "Your hand is along the bottom. Swipe sideways to scroll it.", hl: g => g.tutCheap ? `.sim-hand [data-u="${g.tutCheap}"]` : ".sim-hand", wait: g => { const L = SEL && locate(g, SEL); return !!(L && L.z === "hand" && CN(L.card.id).type === "character"); }, doText: "Tap the glowing Character in your hand."},
-  {t: "Play it", b: () => PHONE.matches ? "Tap a glowing empty slot, or drag the card up onto the board. Holding a card also shows a Play button." : "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
-  {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes"},
+  {t: "Play it", b: () => PHONE.matches ? "Tap a glowing empty slot, or drag the card up onto the board. Holding a card also shows a Play button." : "A selected card shows its actions under the card details. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
+  {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes, .side.me .scenechip"},
   {t: "Your Story", pos: "right", b: "These four cards are your Story. Your Main Character stands on the Stage it has reached; get through all four to win. The face-down cards tucked under them are Plans: they block your rival from promoting until they're Intervened.", hl: ".side.me .story"},
-  {t: "The next-step button", pos: "left", b: "The round button in the corner always does the next step of your turn: Contact, End turn and so on. Anything you need to answer pops up just above it.", hl: ".pnext", wait: g => g.turn >= 2, doText: "Press the next-step button to end this turn."},
+  {t: "The next-step button", pos: "left", b: () => `The ${PHONE.matches ? "button in the bottom-right corner" : "button at the right end of the turn bar"} always does the next step of your turn: Contact, End turn and so on. Anything you need to answer pops up just above it.`, hl: ".pnext", wait: g => g.turn >= 2, doText: "Press the next-step button to end this turn."},
   {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Promotes your Story or Intervenes a Plan (the Plan is revealed to both players).", hl: ".midline"},
   {t: "Menu and Undo", pos: "left", b: "☰ Menu holds the extras: draw, search your deck, shuffle, flip a coin, table and sleeve styles, concede, and this tutorial. In solo games ↶ Undo takes back your last move.", hl: "[data-do=menu], [data-do=undo]"},
-  {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else shows up on the right with the card text.", final: true}
+  {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else pops up above the next-step button with the card text.", final: true}
 ];
 function startTutorial(after, replay) {
   const opts = deckOptions();
@@ -2831,8 +2831,13 @@ function startTutorial(after, replay) {
   stopLobbyPoll(); webLandscape();
   const g = setupGame([opt.deck(), null], [H.S.me ? H.S.me.username : (SET.name || "You"), "Practice dummy"], {first: 0, goldfish: true});
   g.p[1].mull = false; mulligan(g, 0, false); g.tut = true;
+  // The Character to play: one you can afford, and preferably one with no effect when it comes into play (a choice
+  // popping up would hide the next-step button the tutorial shows next).
   const P = g.p[0], h = harmony(g, 0), cheap = c => CN(c.id).type === "character" && costOf(g, 0, c) <= h;
-  let ch = P.hand.find(cheap);
+  const quiet = c => cheap(c) && !(parse(c.id).appear || []).length;
+  let ch = P.hand.find(quiet);
+  if (!ch) { const i = P.main.findIndex(quiet); if (i >= 0) { ch = P.main.splice(i, 1)[0]; const back = P.hand.shift(); if (back) P.main.unshift(back); P.hand.push(ch); } }
+  if (!ch) ch = P.hand.find(cheap);
   if (!ch) { const i = P.main.findIndex(cheap); if (i >= 0) { ch = P.main.splice(i, 1)[0]; const back = P.hand.shift(); if (back) P.main.unshift(back); P.hand.push(ch); } }
   g.tutCheap = ch ? ch.u : null;
   TUT = {i: 0, after: after || null, replay: !!replay, pay: SET.autoPay};

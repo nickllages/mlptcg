@@ -768,3 +768,8 @@ details.logbox .log{margin-top:7px}
 .sim-board > .midline{min-width:0;overflow:hidden}
 @media (max-width:430px){.sim-full.upright .midline .phases span:not(.on){display:none}}
 @media (max-width:430px){.sim-full.upright .opphand .zl .nm{display:none}.sim-full.upright .opphand .zl{white-space:nowrap}}
+
+/* Tutorial boxes on the right were sized from the old right column (now gone): give them their own width. */
+.tut.pos-right{width:min(380px,calc(100vw - var(--insp-w) - 24px))}
+.sim-full.upright .tut.pos-right,.sim-full.upright.phone .tut.pos-right{left:12px;right:auto;width:calc(100vw - 24px)}
+.tut.pos-left{width:max(min(300px,calc(100vw - 24px)),calc(var(--insp-w) - 16px))}
