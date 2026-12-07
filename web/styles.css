@@ -449,3 +449,7 @@ tbody tr:hover{background:var(--sunk)}
 @keyframes rfPulse{50%{opacity:.35}}
 @keyframes rfFlash{0%,100%{box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 0 transparent}50%{box-shadow:0 8px 28px rgba(0,0,0,.22),0 0 0 6px var(--accent);background:var(--accent-soft)}}
 @media (prefers-reduced-motion:reduce){.room-float.ready{animation:none;outline:3px solid var(--accent)}.room-float .rf-dot{animation:none}}
+/* iPhone Safari zooms the page in when you tap a text box or dropdown with text under 16px, and on a double tap.
+   Keep fields at 16px on touch screens and turn off double-tap zoom (pinch zoom still works). */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation}
+@media (pointer:coarse){input,select,textarea{font-size:16px !important}}

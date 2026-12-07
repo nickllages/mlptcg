@@ -2172,7 +2172,7 @@ function boardHtml() {
       ${unwrapHtml()}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
-    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
+    <div class="sim-hand" data-drop="hand:${me}" style="--n:${g.p[me].hand.length}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
         const ref = `hand:${me}:${c.u}`;
         return cardHtml(c, me, {drag: true, ref, cls: (g.phase === "discard" && g.active === me || hp.has(ref) ? "drop-ok" : "") + (hc.has(ref) ? " picked" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
     ${dockHtml(me, phone || side ? "" : selBoxHtml("pbox selpbox"))}${phone ? peekHtml() : ""}

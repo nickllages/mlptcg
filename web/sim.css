@@ -792,3 +792,17 @@ details.logbox .log{margin-top:7px}
 .slot .pres svg{width:19px;height:19px;display:block}
 .slot .pres b{position:absolute;right:-5px;bottom:-5px;min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:#f6c35b;color:#2a1200;font-size:10px;line-height:15px;text-align:center;font-weight:800}
 .slot .pres.treaticon{border-color:#F28C28}
+/* Phones: hand cards are 20% smaller and overlap, more as the hand grows, so the whole hand always fits across the
+   screen; the one you tap lifts to the front in full. Adventure slots are 25% smaller. */
+.sim-full.phone{grid-template-rows:var(--bar-h) minmax(0,1fr) calc(var(--hcw) * .8 * 1.378 + 26px)}
+@media (orientation:portrait){
+  .sim-full.upright.phone{grid-template-rows:var(--bar-h) minmax(0,1fr) calc(var(--hcw) * .8 * 1.378 + 26px)}
+  .sim-full.upright.phone .pdock .pbox{margin-bottom:calc(var(--hcw) * .8 * 1.378 + 22px)}
+}
+.sim-full.phone .sim-hand{padding-top:12px;padding-bottom:6px;container-type:inline-size}
+.sim-full.phone .sim-hand .sc{--cw:calc(var(--hcw) * .8);margin-right:calc(var(--cw) * -.42)}
+.sim-full.phone .sim-hand .sc{margin-right:min(calc(var(--cw) * -.42), calc((100cqw - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)))}
+.sim-full.phone .sim-hand .sc:last-child{margin-right:0}
+.sim-full.phone .sim-hand .sc.sel,.sim-full.phone .sim-hand .sc.picked{transform:translateY(-8px) scale(1.06);z-index:8;box-shadow:0 0 0 3px var(--glow),0 6px 16px rgba(0,0,0,.6)}
+.sim-full.phone .sim-hand .sc.gap-r{margin-right:calc(var(--cw) * .3)}
+.sim-full.phone .slot,.sim-full.upright.phone .slot{--cw:calc(var(--hcw) * .75);--ch:calc(var(--cw) * 1.378);width:calc(var(--cw) + 6px);height:calc(var(--ch) + 6px)}
