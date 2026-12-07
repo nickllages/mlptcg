@@ -1063,9 +1063,8 @@ async function otaStart() {
   }
   setTimeout(() => otaCheck(local).catch(() => {}), 500);
 }
-// An update found right after the app opens installs straight away, unless the player has already started using it
-// (then it waits for "Restart now" or the next start, so a game or deck in progress is never thrown away).
-const OTA_T0 = Date.now(), OTA_NOW_MS = 20000;
+// A downloaded update installs straight away if the player hasn't touched the app since it opened; otherwise
+// it waits for "Restart now" or the next start, so a game or deck in progress is never thrown away.
 let otaTouched = false;
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { otaTouched = true; }, {capture: true, once: true});
 async function otaSwitch(p) {
@@ -1075,9 +1074,21 @@ async function otaSwitch(p) {
 async function otaCheck(local) {
   const P = capPlugins();
   const remote = await getJson(UPDATE_SITE + "update.json?t=" + Date.now());
-  if (!remote || !remote.version || !remote.files || remote.version <= local.version || remote.version === lsGet("hdl-ota-bad", null)) return;
-  const info = P.App ? await P.App.getInfo().catch(() => null) : null;
-  if ((remote.minNative || 0) > (parseInt(info && info.build, 10) || 0)) { updateBar("A new version of MLPTCG is available in the app store."); return; }
+  if (!remote) return;
+  const info = P.App ? await P.App.getInfo().catch(() => null) : null, build = parseInt(info && info.build, 10) || 0;
+  // A newer Android app (APK from the Download page, for native changes like the icon): offer it once per version.
+  const apk = remote.apk, android = window.Capacitor && Capacitor.getPlatform && Capacitor.getPlatform() === "android";
+  if (android && apk && apk.code > build && lsGet("hdl-apk-skip", 0) !== apk.code) {
+    updateBar(`A new version of the MLPTCG app (${apk.name}) is available.`, "Download", () => {
+      window.open(UPDATE_SITE + (apk.url || "MLPTCG.apk") + "?v=" + apk.code, "_system");
+      toast("Open MLPTCG.apk from your downloads to install it. Your decks and settings stay.");
+      const bar = $("#ota-bar"); if (bar) bar.remove();
+    });
+    const x = $("#ota-bar [aria-label=Dismiss]"); if (x) x.addEventListener("click", () => lsSet("hdl-apk-skip", apk.code));
+    if ((remote.minNative || 0) > build) return;
+  }
+  if (!remote.version || !remote.files || remote.version <= local.version || remote.version === lsGet("hdl-ota-bad", null)) return;
+  if ((remote.minNative || 0) > build) { updateBar(android && apk ? "A new version of MLPTCG is available on the Download page." : "A new version of MLPTCG is available in the app store."); return; }
   const pend = lsGet("hdl-ota-pending", null);
   if (pend && pend.version === remote.version) { offerRestart(pend); return; }
   const {directory, path: dir} = otaDir(remote.version), files = local.files || {};
@@ -1098,7 +1109,7 @@ async function otaCheck(local) {
   lsSet("hdl-ota-pending", next); offerRestart(next);
 }
 function offerRestart(p) {
-  if (!otaTouched && Date.now() - OTA_T0 < OTA_NOW_MS) { otaSwitch(p).catch(() => offerRestart2(p)); return; }
+  if (!otaTouched) { otaSwitch(p).catch(() => offerRestart2(p)); return; }
   offerRestart2(p);
 }
 function offerRestart2(p) {

@@ -25,6 +25,9 @@ NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattribut
 TEXT = (".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".svg", ".md")
 
 
+APK_INFO = {}
+
+
 def native_build():
     """Web updates are only offered to apps at least this new (update.json's minNative): the "webMinNative" number noted
     in build.gradle, or the versionCode when there's none."""
@@ -49,8 +52,11 @@ def write_update_manifest(previous):
         version = previous["version"]
     else:
         version = time.strftime("%Y.%m.%d.%H%M%S", time.gmtime())
+    manifest = {"version": version, "minNative": min_native, "files": files}
+    if APK_INFO:  # the newest APK on the Download page: Android apps with an older versionCode offer to download it
+        manifest["apk"] = APK_INFO
     with open(os.path.join(OUT, "update.json"), "w", encoding="utf-8") as f:
-        json.dump({"version": version, "minNative": min_native, "files": files}, f, indent=0)
+        json.dump(manifest, f, indent=0)
     return version, previous is None or previous.get("version") != version
 
 
@@ -115,6 +121,10 @@ def main():
     apks = sorted(glob.glob(os.path.join(ROOT, "mobile", "dist", "MLPTCG-*-test.apk")), key=os.path.getmtime)
     if apks:
         shutil.copy2(apks[-1], os.path.join(OUT, "MLPTCG.apk"))
+        side = apks[-1][:-4] + ".json"  # written by mobile/scripts/build-apk.ps1
+        if os.path.exists(side):
+            info = json.load(open(side, encoding="utf-8-sig"))
+            APK_INFO.update(code=int(info["code"]), name=str(info["name"]), url="MLPTCG.apk")
     else:
         print("No APK in mobile/dist: the site is built without MLPTCG.apk")
     open(os.path.join(OUT, ".nojekyll"), "w").close()
