@@ -15,7 +15,7 @@ const STAGES = ["I", "II", "III", "IV"];
 // Unfinished solo games are no longer kept: clear one saved by an older version.
 try { localStorage.removeItem("hdl-sim-game"); } catch {}
 let RV_SEEN = 0;  // the reveal popup that has already animated in
-const REVEAL_MS = 6000;  // how long a played Event or a revealed Plan stays on screen
+const REVEAL_MS = 2000;  // how long a played Event or a revealed Plan stays on screen
 // Each reveal is shown once per device, timed from when it first appeared here (not from the clock of the device that
 // played it, which can be off in online games). Once it has run its time or been closed it never comes back, even if
 // Undo or a resync brings the same reveal back into the game state.
@@ -1151,6 +1151,7 @@ function resolveContact(g) {
   const ia = inspOf(g, a, A), io = inspOf(g, o, O);
   log(g, a, `Contact: ${CN(A.c.id).name} (${ia}) vs ${CN(O.c.id).name} (${io}).`);
   const loseA = ia <= io, loseO = io <= ia;
+  g.clash = {ts: Date.now(), col: i, a: {s: a, id: A.c.id, v: ia, lose: loseA}, o: {s: o, id: O.c.id, v: io, lose: loseO}};
   A.cmod = 0; O.cmod = 0; g.ex.boost = null;
   if (loseA) retireSlot(g, a, ca, "contact");
   if (loseO) retireSlot(g, o, co, "contact");
@@ -1553,6 +1554,11 @@ function landHtml(id, u, owner) {
   return `<div class="sc land" data-u="${esc(u)}" data-id="${esc(id)}" data-owner="${owner}">${pic}</div>`;
 }
 const isLand = id => CN(id).type === "story";
+/* The full card picture (readable), falling back to the sprite when it can't load. */
+function bigArt(id) {
+  const c = CN(id);
+  return c.img ? `<img src="${esc(c.img)}" alt="${esc(c.name)}" loading="lazy" draggable="false" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'art',style:this.dataset.s}))" data-s="${esc(H.artStyle(key(id)) || "")}">` : art(id);
+}
 const pickSet = () => new Set(G && G.pick && G.pick.kind === "pick" ? G.pick.cand.map(refKey) : []);
 const chosenSet = () => new Set(G && G.pick && G.pick.kind === "pick" ? G.pick.chosen.map(refKey) : []);
 function slotHtml(seat, col) {
@@ -1650,7 +1656,7 @@ function showLogCard(id) {
 }
 /* Show the previewed card in the Card details panel (phones have no room for it: they hold a finger on a card). */
 function paintPreview() {
-  const pv = $(".sim-insp"); if (pv) pv.innerHTML = inspHtml();
+  const pv = $("#sim-inspc"); if (pv) pv.innerHTML = inspHtml();
 }
 
 function inspHtml() {
@@ -1671,28 +1677,35 @@ function inspHtml() {
     <div class="tx">${t ? esc(t).replace(/\[([^\]]+)\]/g, '<span class="kw">[$1]</span>') : '<span style="opacity:.6">No effect text.</span>'}</div>${autoNote}`;
 }
 /* Right panel: what to do now. The turn prompt with its one big button, then actions for the selected card, then the log. */
-function railHtml() {
-  const g = G, me = viewSeat();
-  const parts = [`<div class="box ${g.ex && g.ex.cur ? "exbox" : ""}">${promptHtml(me)}</div>`];
-  const sa = selActions();
-  if (sa) parts.push(`<div class="box selbox"><h4>${esc(CN(locate(g, SEL).card.id).name)}</h4>${sa}</div>`);
-  parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(g, l)}</div>`).join("")}</div></details>`);
-  return parts.join("");
+/* Left column, under the card details: the selected card's actions, then the game log down to the bottom of the screen.
+   The next step of the turn and anything to answer float in the corner (see dockHtml), on every screen size. */
+function selBoxHtml(cls) {
+  const sa = selActions(); if (!sa) return "";
+  return `<div class="${cls}"><h4>${esc(CN(locate(G, SEL).card.id).name)}</h4>${sa}</div>`;
 }
-/* Phones have no side column. The next step of the turn is a small round button in the corner (like the end-turn
-   button in other phone card games); anything that needs an answer floats just above it, and can be tucked away. */
+function logBoxHtml(me) {
+  return `<div class="box logbox"><h4>Game log</h4><div class="log" id="sim-log">${G.log.slice(-150).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(G, l)}</div>`).join("")}</div></div>`;
+}
+// Narrow windows held upright (not phones) have no room for the left column.
+const SLIM = matchMedia("(max-width: 760px) and (min-height: 561px)");
+// (The Details button that hides the column only exists on touch screens.)
+const sideCol = () => !PHONE.matches && !SLIM.matches && !(inspHidden() && matchMedia("(pointer: coarse)").matches);
+/* The next step of the turn is a small round button in the corner (like the end-turn button in other card games);
+   anything that needs an answer floats just above it, and can be tucked away. Without the left column, the selected
+   card's actions float there too. */
 let DOCK_MIN = null;
 const dockKey = g => [g.phase, g.turn, g.pick ? g.pick.kind + (g.pick.chosen || []).length : "", g.pay ? 1 : 0, g.ex && g.ex.cur ? g.ex.cur.i : ""].join("|");
-function dockHtml(me) {
+function dockHtml(me, extra) {
   const g = G, act = g.active;
   if (g.winner != null || covered() || g.phase === "decide" || (g.phase === "mulligan" && decideAnim(g))) return "";
+  extra = extra || "";
   if (!g.pick && !g.pay && !g.q.length && canAct(act) && (g.phase === "main" || g.phase === "endready")) {
     const end = g.phase === "endready" || g.turn <= 2;
-    return `<div class="pdock"><button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End<br>turn" : "Contact<small>▸</small>"}</button></div>`;
+    return `<div class="pdock">${extra}<button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End<br>turn" : "Contact<small>▸</small>"}</button></div>`;
   }
   const body = promptHtml(me), quiet = !/<button/.test(body);
-  if (!quiet && DOCK_MIN === dockKey(g)) return `<div class="pdock"><button class="pnext show" data-do="dockmin" title="Show what to do next">Show<small>▴</small></button></div>`;
-  return `<div class="pdock"><div class="pbox ${quiet ? "quiet" : ""} ${g.ex && g.ex.cur ? "exbox" : ""}">${quiet ? "" : `<button class="pd-min" data-do="dockmin" aria-label="Tuck this away" title="Tuck away">▾</button>`}${body}</div></div>`;
+  if (!quiet && DOCK_MIN === dockKey(g)) return `<div class="pdock">${extra}<button class="pnext show" data-do="dockmin" title="Show what to do next">Show<small>▴</small></button></div>`;
+  return `<div class="pdock">${extra}<div class="pbox ${quiet ? "quiet" : ""} ${g.ex && g.ex.cur ? "exbox" : ""}">${quiet ? "" : `<button class="pd-min" data-do="dockmin" aria-label="Tuck this away" title="Tuck away">▾</button>`}${body}</div></div>`;
 }
 /* Phones: holding a finger on a card opens its details, with its abilities and moves underneath. */
 let PEEK = null;
@@ -1727,6 +1740,51 @@ function openMenu() {
     else onTool(k);
   });
 }
+/* Searches (look at the top cards, choose some) and picks from a Retirement Area or the rival's hand show the cards
+   themselves in the middle of the table, big enough to read; tapping one chooses it. */
+let PP_SEEN = "";
+const pickOnTable = (pk, me) => pk.kind === "reveal" || (pk.kind === "pick" && (pk.op.zone === "rest" || (pk.op.zone === "hand" && pk.cand.some(r => r.s !== me))));
+function pickPanelHtml(me) {
+  const g = G, pk = g.pick;
+  if (!pk || !canAct(pk.owner) || covered() || !pickOnTable(pk, me)) return "";
+  const src = CN((g.q[0] || {card: {id: ""}}).card.id).name || "";
+  let head, sub = "", cards, count, btns;
+  if (pk.kind === "reveal") {
+    head = `Choose up to ${pk.op.k}${pk.op.types ? ` (1 ${pk.op.types.join(" and 1 ")})` : ""}`;
+    cards = pk.cards.map(c => { const on = pk.chosen.includes(c.u); return {id: c.id, attr: `data-revpick="${esc(c.u)}"`, on, off: !on && !revOk(g, pk, c)}; });
+    count = `${pk.chosen.length}/${pk.op.k} chosen`;
+    btns = `<button class="sbtn go" data-do="pickdone">${pk.chosen.length ? "Confirm" : "Take none"}</button>`;
+  } else {
+    const ch = new Set(pk.chosen.map(refKey));
+    head = `Choose ${pk.n}`; sub = pk.label || "";
+    cards = pk.cand.map(r => { const L = locate(g, r.u); return L ? {id: L.card.id, attr: `data-pickref="${esc(refKey(r))}"`, on: ch.has(refKey(r)), off: false} : null; }).filter(Boolean);
+    count = `${pk.chosen.length}/${Math.min(pk.n, pk.cand.length)} chosen`;
+    btns = (pk.chosen.length ? `<button class="sbtn go" data-do="pickdone">Confirm</button>` : "") + (pk.op.must ? "" : `<button class="sbtn" data-do="pickskip">Skip</button>`);
+  }
+  const pkey = [pk.kind, pk.label || "", (g.q[0] || {}).id || ""].join("|"), fresh = pkey !== PP_SEEN; PP_SEEN = pkey;
+  return `<div class="pickpanel ${fresh ? "fresh" : ""}" role="dialog" aria-label="${esc(head)}"><div class="pp-head"><b>${esc(head)}</b>${src ? `<small>${esc(src)}</small>` : ""}${sub ? `<span>${esc(sub)}</span>` : ""}</div>
+    <div class="pp-cards">${cards.map(c => `<button class="pp-card ${c.on ? "on" : ""}" ${c.attr} ${c.off ? "disabled" : ""} data-hover="${esc(c.id)}" title="${esc(CN(c.id).name)}" aria-pressed="${c.on}">${bigArt(c.id)}</button>`).join("")}</div>
+    <div class="pp-foot"><span>${count}</span><div class="acts">${btns}</div></div></div>`;
+}
+/* A Contact plays out on the table for a moment: the two Characters meet, their Inspiration shows, and whoever Retires
+   cracks and fades. Timed per device from when it first shows here, like the reveals. */
+const CLASH_MS = 1900, CL_T = new Map(), CL_DONE = new Set();
+function clashLeft(c) {
+  if (!c || CL_DONE.has(c.ts)) return 0;
+  if (!CL_T.has(c.ts)) { if (Math.abs(Date.now() - c.ts) > 60000) { CL_DONE.add(c.ts); return 0; } CL_T.set(c.ts, Date.now()); }
+  const left = CLASH_MS - (Date.now() - CL_T.get(c.ts));
+  if (left <= 0) { CL_DONE.add(c.ts); CL_T.delete(c.ts); return 0; }
+  return left;
+}
+function clashHtml(me) {
+  const c = G.clash; if (clashLeft(c) <= 0) return "";
+  const el = CLASH_MS - clashLeft(c), d = ms => `style="animation-delay:${ms - el}ms"`;
+  const top = c.a.s === me ? c.o : c.a, bot = c.a.s === me ? c.a : c.o;
+  const card = (x, pos) => `<div class="cl-card ${pos} ${x.lose ? "lose" : "win"}" ${d(0)}><div class="cl-img" ${d(0)}>${bigArt(x.id)}<span class="cl-ret" ${d(700)}>Retired</span></div><b class="cl-v">${x.v}</b><small>${esc(CN(x.id).name)}</small></div>`;
+  const res = c.a.lose && c.o.lose ? "Both Retire" : c.a.lose || c.o.lose ? `${esc(CN((c.a.lose ? c.o : c.a).id).name)} wins` : "";
+  return `<div class="clash" role="status" aria-label="Contact in column ${c.col + 1}: ${esc(CN(c.a.id).name)} ${c.a.v} against ${esc(CN(c.o.id).name)} ${c.o.v}. ${res}" ${d(0)}>
+    <div class="cl-head">Contact · column ${c.col + 1}</div>${card(top, "cl-top")}<div class="cl-boom" ${d(330)} aria-hidden="true">⚡</div>${card(bot, "cl-bot")}<div class="cl-res" ${d(750)}>${res}</div></div>`;
+}
 function promptHtml(me) {
   const g = G, act = g.active;
   if (g.winner != null) return `<h4>Game over</h4><p style="margin:0 0 8px">${esc(nameOf(g.winner))} wins.${matchLine(g)}</p><button class="sbtn go bigbtn" data-do="rematch">${rematchLabel(g)}</button>`;
@@ -1755,11 +1813,13 @@ function promptHtml(me) {
         : `<p style="margin:0 0 8px;font-size:12px;opacity:.8">Only you can see these. They stay where they are.</p><button class="sbtn go" data-do="pickdone">Done</button>`}`;
     }
     if (pk.kind === "removeplan") return `<h4>Remove a Plan</h4><p style="margin:0 0 8px;font-size:13px">Choose ${pk.n - pk.chosen.length} of ${esc(nameOf(pk.side))}'s Plans to Remove:</p><div class="acts">${pk.idx.filter(i => !pk.chosen.includes(i)).map(i => `<button class="sbtn sm" data-planpick="${i}">Stage ${STAGES[i]}</button>`).join("")}</div>`;
+    if (pickOnTable(pk, me)) return `<h4>Choose · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><p style="margin:0">Pick the cards in the middle of the table.</p>`;
     if (pk.kind === "reveal") return `<h4>Choose up to ${pk.op.k}${pk.op.types ? ` (1 ${pk.op.types.join(" and 1 ")})` : ""}</h4><div class="acts" style="margin-bottom:8px">${pk.cards.map(c => `<button class="sbtn sm ${pk.chosen.includes(c.u) ? "go" : ""}" data-revpick="${esc(c.u)}" ${pk.chosen.includes(c.u) || revOk(g, pk, c) ? "" : "disabled"} data-hover="${esc(c.id)}">${esc(CN(c.id).name)}</button>`).join("")}</div><button class="sbtn go" data-do="pickdone">Confirm</button>`;
     const listed = pk.op.zone === "rest" || pk.op.zone === "hand";
     const ch = new Set(pk.chosen.map(refKey));
     const btns = listed ? `<div class="acts" style="margin-bottom:8px">${pk.cand.map(r => { const L = locate(g, r.u); return L ? `<button class="sbtn sm ${ch.has(refKey(r)) ? "go" : ""}" data-pickref="${esc(refKey(r))}" data-hover="${esc(L.card.id)}">${esc(CN(L.card.id).name)}</button>` : ""; }).join("")}</div>` : "";
-    return `<h4>Choose ${pk.n} · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.label)}</p>${btns}<p style="margin:0 0 8px;font-size:12px;opacity:.8">${listed ? "Pick from the list" : "Click a highlighted card on the board"} (${pk.chosen.length}/${Math.min(pk.n, pk.cand.length)}).</p><div class="acts">${pk.chosen.length ? `<button class="sbtn go" data-do="pickdone">Confirm</button>` : ""}${pk.op.must ? "" : `<button class="sbtn" data-do="pickskip">Skip</button>`}</div>`;
+    const fromHand = pk.op.zone === "hand" && pk.cand.every(r => r.s === me);
+    return `<h4>Choose ${pk.n} · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.label)}</p>${fromHand ? "" : btns}<p style="margin:0 0 8px;font-size:12px;opacity:.8">${fromHand ? "Drag a card out of your hand, or tap it" : listed ? "Pick from the list" : "Click a highlighted card on the board"} (${pk.chosen.length}/${Math.min(pk.n, pk.cand.length)}).</p><div class="acts">${pk.chosen.length ? `<button class="sbtn go" data-do="pickdone">Confirm</button>` : ""}${pk.op.must ? "" : `<button class="sbtn" data-do="pickskip">Skip</button>`}</div>`;
   }
   if (g.phase === "discard") return canAct(act) ? `<h4>Hand limit</h4><p style="margin:0">Click cards in your hand to discard down to 10 (${g.p[act].hand.length} now).</p>` : `<h4>End of turn</h4><p style="margin:0">${esc(nameOf(act))} is discarding to 10.</p>`;
   if (g.phase === "exchange" && g.ex && g.ex.cur && g.ex.cur.kind === "contact" && !g.ex.after) return contactHtml();
@@ -1877,12 +1937,13 @@ function boardHtml() {
   const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
   const inspOff = inspHidden();
-  const phone = PHONE.matches;
+  const phone = PHONE.matches, side = sideCol();
+  const hp = pickSet(), hc = chosenSet();
   return `<div class="sim-full ${inspOff ? "insp-off" : ""} ${upright() ? "upright" : ""} ${phone ? "phone" : ""}" style="--scale:${SET.size}">
     <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span>${link}<span class="sp"></span>
       <button class="sbtn sm insptog" data-do="insp" aria-pressed="${!inspOff}" title="Show or hide the Card details panel">${inspOff ? "▸ Details" : "◂ Details"}</button>
       ${!NET && !g.tut ? `<button class="sbtn sm" data-do="undo" ${HIST.length ? "" : "disabled"} aria-label="Undo">↶ Undo</button>` : ""}<button class="sbtn sm" data-do="menu" aria-haspopup="dialog">☰ Menu</button></div>
-    <aside class="sim-insp" aria-label="Card details">${inspHtml()}</aside>
+    <aside class="sim-insp" aria-label="Card details"><div class="insp-c" id="sim-inspc">${inspHtml()}</div>${side ? selBoxHtml("box selbox") + logBoxHtml(me) : ""}</aside>
     <div class="sim-board" style="${bgCss("board", SET.board)}">
       ${sideHtml(opp, true)}
       <div class="midline" data-drop="play"><span class="turninfo">Turn ${g.turn || "–"} · ${g.winner != null ? "Game over" : g.active === me ? "Your turn" : esc(nameOf(g.active))}</span>
@@ -1890,14 +1951,17 @@ function boardHtml() {
         <span class="harm" title="Untapped Scenes you can spend">Harmony <b>${harmony(g, me)}</b></span><span class="harm opp-h">Rival <b>${harmony(g, opp)}</b></span></div>
       ${sideHtml(me, false)}
       ${reveal}
+      ${pickPanelHtml(me)}
+      ${clashHtml(me)}
       ${decideHtml()}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
     <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
-        return cardHtml(c, me, {drag: true, cls: (g.phase === "discard" && g.active === me ? "drop-ok" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
-    ${phone ? dockHtml(me) + peekHtml() : `<aside class="sim-side">${railHtml()}</aside>`}
+        const ref = `hand:${me}:${c.u}`;
+        return cardHtml(c, me, {drag: true, ref, cls: (g.phase === "discard" && g.active === me || hp.has(ref) ? "drop-ok" : "") + (hc.has(ref) ? " picked" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
+    ${dockHtml(me, phone || side ? "" : selBoxHtml("pbox selpbox"))}${phone ? peekHtml() : ""}
     ${g.tut && TUT ? tutHtml() : ""}
-    ${covered() ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
+    ${covered() && !(clashLeft(g.clash) > 0) ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
     <div class="rotate-msg"><div><div class="rot-ico" aria-hidden="true">⟲</div>${upright() ? "<b>Turn your phone upright</b><span>The table is laid out for holding the phone upright.</span>" : "<b>Turn your phone sideways</b><span>The table is laid out for landscape.</span>"}</div></div>
   </div>`;
 }
@@ -1925,6 +1989,7 @@ function render() {
   }
   if (decideAnim(G)) { clearTimeout(render.dt); render.dt = setTimeout(render, DECIDE_MS + 100 - (Date.now() - G.decide.ts)); }
   if (rvLeft(G.reveal) > 0) { clearTimeout(render.rt); render.rt = setTimeout(render, rvLeft(G.reveal) + 100); }
+  if (clashLeft(G.clash) > 0) { clearTimeout(render.ct); render.ct = setTimeout(render, clashLeft(G.clash) + 60); }
 }
 
 /* Size the cards to the screen. The CSS gives a first guess from the window size; this measures what the board really
@@ -1941,6 +2006,7 @@ const COMPACT = matchMedia("(max-height: 560px)");
 // Phones (held either way) and other small touch screens: hold a card to read it, Scenes as a counter.
 const PHONE = matchMedia("(max-height: 560px), (pointer: coarse) and (max-width: 820px)");
 PHONE.addEventListener("change", () => { if (G && SHOWN) render(); });
+SLIM.addEventListener("change", () => { if (G && SHOWN) render(); });
 // The upright table (phones only): opponent at the top, your three columns in the middle, hand at the bottom.
 const UPRIGHT_OK = matchMedia("(pointer: coarse)");
 // Phones always play upright (the apps lock the screen that way). Tablets keep the sideways table: a touch screen
@@ -2550,7 +2616,23 @@ document.addEventListener("pointerdown", e => {
   const el = e.target.closest("#sim-root [data-drag]"); if (!el || e.button > 0) return;
   drag = {el, u: el.dataset.u, x: e.clientX, y: e.clientY, started: false, id: e.pointerId, touch: e.pointerType === "touch", inHand: !!el.closest(".sim-hand")};
 });
-function endDrag() { if (!drag) return; clearHandGap(drag); if (drag.ghost) drag.ghost.remove(); drag.el.classList.remove("dragging"); $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover")); drag = null; }
+/* What letting go of a hand card on the table does: play an Event, or discard (hand limit, or an effect that asks you to
+   choose a card from your hand). The table shows it with a dashed outline while the card is held. */
+function handDropMode(u) {
+  const g = G, L = u && locate(g, u); if (!L || L.z !== "hand" || !canAct(L.s) || g.winner != null) return null;
+  if (g.phase === "discard" && L.s === g.active) return {k: "discard", msg: "Drop to discard"};
+  if (g.pick && g.pick.kind === "pick" && canAct(g.pick.owner) && g.pick.cand.some(r => refKey(r) === `hand:${L.s}:${u}`)) return {k: "pick", msg: g.pick.op.acts.some(a => a.a === "discard") ? "Drop to discard" : "Drop to choose this card"};
+  if (CN(L.card.id).type === "event" && g.phase === "main" && g.active === L.s && !g.pick && !g.pay && !g.q.length) return {k: "play", msg: `Drop to play ${CN(L.card.id).name}`};
+  return null;
+}
+function dropOutOfHand(u, mode) {
+  const g = G, L = locate(g, u); if (!L) return;
+  if (mode.k === "play") { onDrop(u, "play"); return; }
+  if (mode.k === "pick") { commit(gg => resolvePick(gg, {z: "hand", s: L.s, u})); return; }
+  commit(gg => { const id = L.card.id; moveTo(gg, u, L.s, "rest"); fire(gg, "discard", {seat: L.s, id}); if (gg.p[gg.active].hand.length <= 10) { gg.phase = "main"; endTurn(gg); } });
+}
+function boardMsg(msg) { const b = $(".sim-board"); if (!b) return; if (msg) b.dataset.dropmsg = msg; else delete b.dataset.dropmsg; }
+function endDrag() { if (!drag) return; boardMsg(null); clearHandGap(drag); if (drag.ghost) drag.ghost.remove(); drag.el.classList.remove("dragging"); $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover")); drag = null; }
 document.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.id) endDrag(); });
 document.addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.id) return;
@@ -2563,6 +2645,7 @@ document.addEventListener("pointermove", e => {
     const r = drag.el.getBoundingClientRect();
     const gh = drag.el.cloneNode(true); gh.classList.add("ghost"); gh.classList.remove("tap", "sel"); gh.style.width = r.width + "px"; gh.style.height = r.height + "px";
     document.body.appendChild(gh); drag.ghost = gh; drag.ox = e.clientX - r.left; drag.oy = e.clientY - r.top; drag.el.classList.add("dragging");
+    if (drag.inHand) { drag.mode = handDropMode(drag.u); if (drag.mode) boardMsg(drag.mode.msg); }
     if (drag.inHand) drag.hcs = $$(".sim-hand .sc[data-u]").filter(k => k !== drag.el).map(k => { const q = k.getBoundingClientRect(); return {el: k, x: q.left + q.width / 2}; });
   }
   drag.ghost.style.left = (e.clientX - drag.ox) + "px"; drag.ghost.style.top = (e.clientY - drag.oy) + "px";
@@ -2576,11 +2659,12 @@ document.addEventListener("pointerup", e => {
   if (!drag || e.pointerId !== drag.id) return;
   const d = drag; drag = null;
   if (d.started) {
-    d.ghost.remove(); d.el.classList.remove("dragging");
+    d.ghost.remove(); d.el.classList.remove("dragging"); boardMsg(null);
     $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover"));
     const t = document.elementFromPoint(e.clientX, e.clientY); const dz = t && t.closest("[data-drop]");
     clearHandGap(d);
     if (dz && d.inHand && dz.classList.contains("sim-hand")) reorderHand(d, e.clientX);
+    else if (d.mode && t && !t.closest(".sim-hand") && (d.mode.k !== "play" || t.closest(".sim-board"))) { if (SEL === d.u) SEL = null; dropOutOfHand(d.u, d.mode); }
     else if (dz) { if (SEL === d.u) SEL = null; onDrop(d.u, dz.dataset.drop); }
     suppressClick = true; setTimeout(() => suppressClick = false, 50);
   }
@@ -2623,7 +2707,7 @@ document.addEventListener("click", e => {
   const slot = e.target.closest(".slot[data-ref]");
   if (slot && G.pick) { onCardClick(slot); return; }
   if (slot && SEL && TT.has(slot.dataset.ref)) { const u = SEL; SEL = null; onDrop(u, slot.dataset.drop); return; }
-  if (SEL && !e.target.closest(".sim-side, .sim-insp, .sim-bar, .tut, .pdock")) { SEL = null; render(); }
+  if (SEL && !e.target.closest(".sim-insp, .sim-bar, .tut, .pdock, .pickpanel")) { SEL = null; render(); }
 });
 document.addEventListener("mouseover", e => {
   if (!SHOWN || !G) return;
@@ -2676,7 +2760,7 @@ const TUT_STEPS = [
   {t: "Play it", b: () => PHONE.matches ? "Tap a glowing empty slot, or drag the card up onto the board. Holding a card also shows a Play button." : "Selected cards show their actions on the right. You can also tap a glowing empty slot, or drag the card up onto the board.", hl: ".slot.target, [data-sel=play]", wait: g => g.p[0].adv.some(Boolean), doText: "Press Play, or tap a glowing slot."},
   {t: "Harmony pays for cards", pos: "right", b: "Each upright Scene gives 1 Harmony. The simulator taps Scenes for you; you can tap them yourself instead in Menu → Table, sleeves and settings.", hl: ".side.me .scenes"},
   {t: "Your Story", pos: "right", b: "These four cards are your Story. Your Main Character stands on the Stage it has reached; get through all four to win. The face-down cards tucked under them are Plans: they block your rival from promoting until they're Intervened.", hl: ".side.me .story"},
-  {t: "The next-step button", pos: "left", b: () => PHONE.matches ? "The round button in the corner always does the next step of your turn: Contact, End turn and so on. Anything you need to answer pops up just above it." : "The big button on the right always does the next step of your turn: Go to Contact, Resolve Contact, End turn and so on.", hl: () => PHONE.matches ? ".pnext" : ".sim-side .bigbtn", wait: g => g.turn >= 2, doText: "Press the next-step button to end this turn."},
+  {t: "The next-step button", pos: "left", b: "The round button in the corner always does the next step of your turn: Contact, End turn and so on. Anything you need to answer pops up just above it.", hl: ".pnext", wait: g => g.turn >= 2, doText: "Press the next-step button to end this turn."},
   {t: "Contact", pos: "right", b: "From your second turn on, your Characters face your rival's column by column. The higher Inspiration wins the Contact. A Character with nobody opposite Promotes your Story or Intervenes a Plan (the Plan is revealed to both players).", hl: ".midline"},
   {t: "Menu and Undo", pos: "left", b: "☰ Menu holds the extras: draw, search your deck, shuffle, flip a coin, table and sleeve styles, concede, and this tutorial. In solo games ↶ Undo takes back your last move.", hl: "[data-do=menu], [data-do=undo]"},
   {t: "You're ready", b: "That's all you need to play. Card effects run automatically when the simulator can read them; anything else shows up on the right with the card text.", final: true}
