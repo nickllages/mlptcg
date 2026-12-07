@@ -642,3 +642,5 @@ details.logbox .log{margin-top:7px}
   .sim-full.upright .rotate-msg b{font-family:var(--f-display);font-size:20px}
   .sim-full.upright .rotate-msg span{color:var(--tbl-muted);font-size:14px}
 }
+/* Play lobby: the error line takes no room until there is an error to show */
+.lobby .form > .err:empty{display:none}
