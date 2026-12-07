@@ -2807,9 +2807,11 @@ function markTutDone() {
 }
 async function gate(run) {
   if (await tutDone()) { run(); return; }
-  openModal(`<h2 style="font-size:20px">Quick tutorial first</h2><p class="muted">Before your first match, take a short guided tour of the table: reading cards, playing them, and moving through your turn. You only do this once${H.S.me ? " for your account, on any device" : ""}.</p><div class="btnrow" style="justify-content:flex-end"><button class="btn" id="m-skip">Skip and play</button><button class="btn primary" id="m-tut">Start the tutorial</button></div>`);
+  openModal(`<h2 style="font-size:20px">Quick tutorial first</h2><p class="muted">Before your first match, take a short guided tour of the table: reading cards, playing them, and moving through your turn. You only do this once${H.S.me ? " for your account, on any device" : ""}. Played before? Skip it and you won't be asked again; the Tutorial button on this page still opens it any time.</p><div class="btnrow" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn" id="m-later">Not now</button><button class="btn" id="m-skip">I've played before, skip it</button><button class="btn primary" id="m-tut">Start the tutorial</button></div>`);
   $("#m-tut").onclick = () => { closeLayer(); startTutorial(run); };
-  $("#m-skip").onclick = () => { closeLayer(); run(); };  // never block a game (a friend may be waiting for a room code)
+  // Never block a game (a friend may be waiting for a room code). Returning players skip it for good.
+  $("#m-skip").onclick = () => { closeLayer(); markTutDone(); run(); };
+  $("#m-later").onclick = () => { closeLayer(); run(); };
 }
 const TUT_STEPS = [
   {t: "Welcome to the table", b: "This is a practice game for learning the controls. Your side is the bottom half; your rival sits at the top.", hl: ".sim-board"},
@@ -2850,7 +2852,7 @@ function tutHtml() {
   const st = TUT_STEPS[TUT.i], pos = typeof st.pos === "function" ? st.pos() : st.pos, body = typeof st.b === "function" ? st.b() : st.b;
   return `<div class="tut ${pos ? "pos-" + pos : ""}" role="dialog" aria-live="polite" aria-label="Tutorial"><div class="tut-n">Tutorial · ${TUT.i + 1} of ${TUT_STEPS.length}</div><h3>${st.t}</h3><p>${body}</p>
     ${st.wait ? `<p class="tut-do">${typeof st.doText === "function" ? st.doText() : st.doText}</p><div class="tut-row"><button class="tut-skip" data-do="tutnext">Skip this step</button></div>` : `<div class="tut-row"><button class="sbtn go" data-do="tutnext">${st.final ? "Start playing" : "Next"}</button></div>`}
-    ${TUT.replay && !st.final ? `<button class="tut-skip tut-end" data-do="tutend">End tutorial</button>` : ""}</div>`;
+    ${!st.final ? `<button class="tut-skip tut-end" data-do="tutend">${TUT.after ? "Skip the tutorial and play" : "End tutorial"}</button>` : ""}</div>`;
 }
 function tutHighlight() {
   if (!TUT || !G || !G.tut) return;
