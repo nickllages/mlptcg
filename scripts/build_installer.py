@@ -14,7 +14,7 @@ SRC = os.path.join(SRC_DIR, "MLPTCGSetup.cs")
 OUT = os.path.join(SRC_DIR, "MLPTCG-Setup.exe")
 CSC = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
 REFS = ["System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.IO.Compression.dll",
-        "System.IO.Compression.FileSystem.dll", "System.Web.Extensions.dll", "Microsoft.CSharp.dll", "Microsoft.VisualBasic.dll"]
+        "System.IO.Compression.FileSystem.dll", "System.Web.Extensions.dll", "Microsoft.CSharp.dll", "Microsoft.VisualBasic.dll", "System.Management.dll"]
 
 
 def build(force=False):

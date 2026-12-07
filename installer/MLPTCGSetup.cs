@@ -5,13 +5,17 @@
 //   2. the latest MLPTCG from GitHub (the same code the app's own updater installs later),
 //   3. Start Menu / Desktop shortcuts, optionally a "start when Windows starts" shortcut,
 //   4. an entry in Windows' Installed apps with an uninstaller.
+// Before that it looks for older copies of MLPTCG on this PC (also from when it was called "Harmony Deck Lab"),
+// stops them and removes their program files and shortcuts. Their data (db\, config.json) moves into the new install
+// when it has none; git clones (developer copies) are never touched. See OldVersions below.
 // The optional AI assistant is installed by MLPTCG itself on first start (server/ai_setup.py), with a progress bar.
 //
 // Build with the C# compiler that ships with Windows (no downloads): python scripts/build_installer.py
 //
 // Silent install (no window):  MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1] [/ai=qwen3:8b|qwen3:4b]
 // Exit code 0 on success. Setting MLPTCG_SETUP_TEST=1 puts shortcuts in %TEMP%\mlptcg-setup-test and uses a separate
-// Installed-apps entry, so a test install doesn't touch the real ones.
+// Installed-apps entry, so a test install doesn't touch the real ones; it then looks for older copies only in the
+// folders listed in MLPTCG_SETUP_TEST_SEARCH (separated by ;) and in the test shortcut folders.
 // Written for C# 5 (the compiler in .NET Framework 4), so no string interpolation or ?. operators.
 using System;
 using System.Collections.Generic;
@@ -19,9 +23,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Management;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -59,26 +65,58 @@ static class Setup
     public static string DesktopDir() { return Test ? TestDir("Desktop") : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); }
     public static string StartupDir() { return Test ? TestDir("Startup") : Environment.GetFolderPath(Environment.SpecialFolder.Startup); }
 
+    // The files that start the app, in every version: today's, and from when it was called "Harmony Deck Lab".
+    public static readonly string[] Launchers = { "MLPTCG.vbs", "Start MLPTCG.cmd", "Harmony Deck Lab.vbs", "Start Deck Lab.cmd" };
+
     public static bool IsInstall(string dir)
     {
-        return File.Exists(Path.Combine(dir, "MLPTCG.vbs")) && File.Exists(Path.Combine(dir, "server", "app.py"));
+        if (!File.Exists(Path.Combine(dir, "server", "app.py"))) return false;
+        foreach (string l in Launchers) if (File.Exists(Path.Combine(dir, l))) return true;
+        return false;
     }
 
-    // Stops MLPTCG's server if it runs from this folder, so its files can be replaced or removed.
+    // Stops MLPTCG's server if it runs from this folder (with the installer's Python or any other), so its files can
+    // be replaced or removed.
     public static void StopRunning(string dir)
     {
-        string runtime = Path.Combine(dir, "runtime").ToLowerInvariant();
+        string root = Path.GetFullPath(dir).TrimEnd('\\').ToLowerInvariant() + "\\";
+        foreach (KeyValuePair<int, string> p in PythonProcesses())
+        {
+            string cl = p.Value.ToLowerInvariant();
+            if (cl.Contains(root + "server\\") || cl.Contains(root + "runtime\\"))
+            {
+                try { Process proc = Process.GetProcessById(p.Key); proc.Kill(); proc.WaitForExit(5000); } catch { }
+            }
+        }
+        // Without WMI (rare), at least the installer's own Python can be found by its location.
         foreach (string name in new string[] { "pythonw", "python" })
         {
             foreach (Process p in Process.GetProcessesByName(name))
             {
-                try
-                {
-                    if (p.MainModule.FileName.ToLowerInvariant().StartsWith(runtime)) { p.Kill(); p.WaitForExit(5000); }
-                }
+                try { if (p.MainModule.FileName.ToLowerInvariant().StartsWith(root + "runtime\\")) { p.Kill(); p.WaitForExit(5000); } }
                 catch { }
             }
         }
+    }
+
+    // Running Python processes: id -> program path and command line.
+    public static List<KeyValuePair<int, string>> PythonProcesses()
+    {
+        List<KeyValuePair<int, string>> list = new List<KeyValuePair<int, string>>();
+        try
+        {
+            using (ManagementObjectSearcher q = new ManagementObjectSearcher(
+                "SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process WHERE Name='python.exe' OR Name='pythonw.exe'"))
+            {
+                foreach (ManagementObject o in q.Get())
+                {
+                    string text = (o["ExecutablePath"] as string ?? "") + " " + (o["CommandLine"] as string ?? "");
+                    list.Add(new KeyValuePair<int, string>(Convert.ToInt32(o["ProcessId"]), text));
+                }
+            }
+        }
+        catch { }
+        return list;
     }
 
     public static void Shortcut(string path, string vbs, string mode, string dir, string description)
@@ -124,6 +162,7 @@ class SetupForm : Form
     string installDir;
     bool working;
     string error;
+    public List<string> Result = new List<string>();  // what happened to older versions (for silent installs and tests)
 
     public static int Silent(string[] args)
     {
@@ -144,6 +183,8 @@ class SetupForm : Form
         f.installDir = dir;
         f.Install(dir, wantDesktop, wantStartup, model);
         if (f.error != null) { Console.Error.WriteLine(f.error); return 1; }
+        // Silent installs note what they did about older versions next to the app (setup.log), for support and tests.
+        try { File.WriteAllText(Path.Combine(dir, "setup.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " installed\r\n" + string.Join("\r\n", f.Result.ToArray()) + "\r\n"); } catch { }
         return 0;
     }
 
@@ -405,6 +446,8 @@ class SetupForm : Form
         {
             Directory.CreateDirectory(tmp);
             bool upgrade = Setup.IsInstall(dir);
+            Step("Looking for older versions of MLPTCG…", -1);
+            List<string> older = OldVersions.Find(dir);
             if (upgrade) { Step("Closing MLPTCG…", -1); Setup.StopRunning(dir); }
 
             // 1. Python
@@ -424,7 +467,7 @@ class SetupForm : Form
             string appZip = Path.Combine(tmp, "mlptcg.zip");
             Download("https://codeload.github.com/" + Setup.Repo + "/zip/" + (sha ?? "refs/heads/main"), appZip, null);
             Step("Unpacking…", -1);
-            List<string> files = ExtractApp(appZip, dir);
+            List<string> files = ExtractApp(appZip, dir, upgrade);
             if (sha != null)  // tell the app's updater which version is installed, so it doesn't download it again
             {
                 Directory.CreateDirectory(Path.Combine(dir, ".updates"));
@@ -435,6 +478,17 @@ class SetupForm : Form
                 st["installed_by"] = "MLPTCG-Setup.exe";
                 File.WriteAllText(Path.Combine(dir, ".updates", "state.json"), new JavaScriptSerializer().Serialize(st));
             }
+
+            // Older copies elsewhere on this PC: stop them, keep their data, remove the rest.
+            List<string> report = new List<string>();
+            if (older.Count > 0)
+            {
+                Step("Removing older versions of MLPTCG…", -1);
+                List<string> appNames = TopLevelNames(appZip);
+                foreach (string old in older) report.Add(OldVersions.Remove(old, dir, appNames));
+            }
+            OldVersions.TidyShortcuts(dir);
+            OldVersions.RemoveOldAppWindow();
 
             // 3. Settings
             if (model != null)
@@ -478,6 +532,8 @@ class SetupForm : Form
             string msg = "Open it any time from the Start Menu" + (wantDesktop ? " or the Desktop" : "") + ". It updates itself, and you can sign in with the same account as on the website and your phone.";
             if (model != null) msg += "\n\nThe AI assistant starts downloading when MLPTCG opens; the app shows its progress. Keep MLPTCG open until it finishes.";
             msg += "\n\nIf Windows asks whether to let Python through the firewall, allow it on private networks so phones on your Wi-Fi can connect.";
+            if (report.Count > 0) msg += "\n\nOlder versions found on this PC:\n" + string.Join("\n", report.ToArray());
+            Result = report;
             Ui(delegate { progress.Visible = false; done.Visible = true; doneText.Text = msg; AcceptButton = finishBtn; });
         }
         catch (Exception ex)
@@ -562,14 +618,36 @@ class SetupForm : Form
         }
     }
 
+    // The top-level files and folders in the GitHub ZIP ("mlptcg-<sha>/server/..." -> "server").
+    static List<string> TopLevelNames(string zipPath)
+    {
+        List<string> names = new List<string>();
+        using (ZipArchive z = ZipFile.OpenRead(zipPath))
+        {
+            foreach (ZipArchiveEntry e in z.Entries)
+            {
+                string[] parts = e.FullName.Split('/');
+                if (parts.Length < 2 || parts[1].Length == 0) continue;
+                if (!names.Contains(parts[1])) names.Add(parts[1]);
+            }
+        }
+        return names;
+    }
+
     // Unpacks the GitHub ZIP ("mlptcg-<sha>/...") into dir. Never touches your data or settings (db/, config.json),
     // and skips the phone-app project, which a PC doesn't need. Returns the files written, for the updater.
-    static List<string> ExtractApp(string zipPath, string dir)
+    // On a reinstall (clean), the program files already there are cleared out first, so nothing an older version left
+    // behind (renamed or deleted files) stays around; your data, settings and the private Python stay.
+    static List<string> ExtractApp(string zipPath, string dir, bool clean)
     {
         List<string> files = new List<string>();
         string root = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
         using (ZipArchive z = ZipFile.OpenRead(zipPath))
         {
+            int count = 0;
+            foreach (ZipArchiveEntry e in z.Entries) if (!e.FullName.EndsWith("/")) count++;
+            if (count < 10) throw new Exception("The MLPTCG download looks incomplete. Try again later.");
+            if (clean) OldVersions.ClearProgramFiles(dir, TopLevelNames(zipPath), true);
             foreach (ZipArchiveEntry e in z.Entries)
             {
                 int slash = e.FullName.IndexOf('/');
@@ -584,8 +662,268 @@ class SetupForm : Form
                 files.Add(name);
             }
         }
-        if (files.Count < 10) throw new Exception("The MLPTCG download looks incomplete. Try again later.");
         return files;
+    }
+}
+
+// Older copies of MLPTCG on this PC. Copies can come from this installer (any folder), from a ZIP download that was
+// unpacked by hand (anywhere, often in Downloads), or from before the app was renamed ("Harmony Deck Lab", started
+// with "Start Deck Lab.cmd"). They are found through the Installed-apps entry, the shortcuts that open them, servers
+// that are running from them, the usual install folders, and Downloads / Desktop / Documents (two levels down).
+static class OldVersions
+{
+    // What the app itself puts at the top of its folder, in every version so far (the new download adds its own list).
+    static readonly string[] ProgramEntries = { "server", "web", "data", "cloud", "scripts", "installer", "mobile", "site",
+        "MLPTCG.vbs", "Start MLPTCG.cmd", "Harmony Deck Lab.vbs", "Start Deck Lab.cmd", "launch.ps1", "README.md",
+        ".gitignore", ".gitattributes", "__pycache__" };
+    // Your data and settings: never deleted here (they move to the new install instead).
+    static readonly string[] DataEntries = { "db", "config.json" };
+
+    static string Full(string d) { return Path.GetFullPath(d).TrimEnd('\\'); }
+    static bool Same(string a, string b) { return string.Equals(Full(a), Full(b), StringComparison.OrdinalIgnoreCase); }
+    static bool Inside(string child, string parent) { return Full(child).StartsWith(Full(parent) + "\\", StringComparison.OrdinalIgnoreCase); }
+    static bool HasEntries(string d) { try { return Directory.Exists(d) && Directory.GetFileSystemEntries(d).Length > 0; } catch { return false; } }
+    static bool IsData(string name)
+    {
+        foreach (string d in DataEntries) if (name.Equals(d, StringComparison.OrdinalIgnoreCase)) return true;
+        return name.StartsWith("config.json.", StringComparison.OrdinalIgnoreCase);  // config.json.broken-..., backups
+    }
+
+    static List<string> TestRoots()
+    {
+        List<string> r = new List<string>();
+        foreach (string d in (Environment.GetEnvironmentVariable("MLPTCG_SETUP_TEST_SEARCH") ?? "").Split(';'))
+            if (d.Trim().Length > 0) r.Add(Full(d.Trim()));
+        return r;
+    }
+
+    // Folders that hold a lot more than MLPTCG: a copy unpacked straight into one of these is left alone.
+    static bool IsPersonalFolder(string d)
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string[] big = { home, Path.Combine(home, "Downloads"), Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs") };
+        foreach (string b in big) if (b.Length > 0 && Same(d, b)) return true;
+        return Full(d).Length <= 3;  // a drive, such as C:\
+    }
+
+    static void Add(List<string> found, string dir, string target)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || !Setup.IsInstall(dir)) return;
+            if (Same(dir, target) || Inside(dir, target) || IsPersonalFolder(dir)) return;
+            if (Setup.Test) { bool ok = false; foreach (string r in TestRoots()) if (Same(dir, r) || Inside(dir, r)) ok = true; if (!ok) return; }
+            foreach (string f in found) if (Same(f, dir)) return;
+            found.Add(Full(dir));
+        }
+        catch { }
+    }
+
+    // The folder of the app a command line or shortcut points at, if it names a launcher or the server.
+    static List<string> DirsIn(string text)
+    {
+        List<string> dirs = new List<string>();
+        if (string.IsNullOrEmpty(text)) return dirs;
+        List<string> marks = new List<string>(Setup.Launchers);
+        marks.Add("server\\app.py");
+        marks.Add("launch.ps1");
+        foreach (string m in marks)
+        {
+            int i = text.IndexOf("\\" + m, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) continue;
+            int start = text.LastIndexOf('"', i) + 1;
+            if (start == 0) { int sp = text.LastIndexOf(' ', i); start = sp + 1; }
+            if (i > start) dirs.Add(text.Substring(start, i - start));
+        }
+        return dirs;
+    }
+
+    static List<string> ShortcutFolders()
+    {
+        List<string> dirs = new List<string>();
+        dirs.Add(Setup.StartMenuDir());
+        dirs.Add(Setup.DesktopDir());
+        dirs.Add(Setup.StartupDir());
+        try { foreach (string sub in Directory.GetDirectories(Setup.StartMenuDir())) dirs.Add(sub); } catch { }  // one folder down, e.g. Start Menu\Programs\MLPTCG
+        return dirs;
+    }
+
+    // Every .lnk that opens some copy of MLPTCG: path -> the text it runs (program, arguments, start folder).
+    static Dictionary<string, string> AppShortcuts()
+    {
+        Dictionary<string, string> links = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        dynamic sh;
+        try { sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); } catch { return links; }
+        foreach (string folder in ShortcutFolders())
+        {
+            string[] files;
+            try { files = Directory.GetFiles(folder, "*.lnk"); } catch { continue; }
+            foreach (string f in files)
+            {
+                try
+                {
+                    dynamic l = sh.CreateShortcut(f);
+                    string text = "\"" + (string)l.TargetPath + "\" " + (string)l.Arguments;
+                    if (DirsIn(text).Count > 0) links[f] = text;
+                }
+                catch { }
+            }
+        }
+        return links;
+    }
+
+    public static List<string> Find(string target)
+    {
+        List<string> found = new List<string>();
+        // 1. Installed apps (an install in another folder than the one chosen now)
+        try
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Setup.UninstallKey))
+                if (k != null) Add(found, k.GetValue("InstallLocation") as string, target);
+        }
+        catch { }
+        // 2. Shortcuts in the Start Menu, on the Desktop and in Startup
+        foreach (string text in AppShortcuts().Values) foreach (string d in DirsIn(text)) Add(found, d, target);
+        // 3. Servers running now
+        foreach (KeyValuePair<int, string> p in Setup.PythonProcesses()) foreach (string d in DirsIn(p.Value)) Add(found, d, target);
+        // 4. The usual places: install folders, and where downloads get unpacked (two levels down)
+        List<string> places = new List<string>();
+        if (Setup.Test) places.AddRange(TestRoots());
+        else
+        {
+            string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+            foreach (string n in new string[] { "MLPTCG", "Harmony Deck Lab", "HarmonyDeckLab" }) Add(found, Path.Combine(programs, n), target);
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            places.Add(Path.Combine(home, "Downloads"));
+            places.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            places.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        }
+        foreach (string place in places)
+        {
+            try
+            {
+                foreach (string d1 in Directory.GetDirectories(place))
+                {
+                    Add(found, d1, target);
+                    try { foreach (string d2 in Directory.GetDirectories(d1)) Add(found, d2, target); } catch { }
+                }
+            }
+            catch { }
+        }
+        return found;
+    }
+
+    // Deletes the app's own files at the top of dir: the known names plus what the new download contains. Data and
+    // settings always stay; keepRuntime keeps the private Python (a reinstall in place has just put a fresh one there).
+    public static void ClearProgramFiles(string dir, List<string> appNames, bool keepRuntime)
+    {
+        if (Directory.Exists(Path.Combine(dir, ".git"))) return;  // a developer's copy: hands off
+        if (IsPersonalFolder(dir)) return;  // unpacked straight into Documents or the like: its "data" may not be ours
+        List<string> names = new List<string>(ProgramEntries);
+        names.AddRange(appNames);
+        if (!keepRuntime) { names.Add("runtime"); names.Add(".updates"); names.Add("server.log"); names.Add("setup.log"); names.Add(Setup.UninstallerName); }
+        foreach (string entry in Directory.GetFileSystemEntries(dir))
+        {
+            string name = Path.GetFileName(entry);
+            if (IsData(name)) continue;
+            bool app = false;
+            foreach (string n in names) if (name.Equals(n, StringComparison.OrdinalIgnoreCase)) app = true;
+            if (!app) continue;
+            try { if (Directory.Exists(entry)) Directory.Delete(entry, true); else File.Delete(entry); } catch { }
+        }
+    }
+
+    static void MoveDir(string from, string to)
+    {
+        try { Directory.Move(from, to); return; } catch { }
+        Directory.CreateDirectory(to);  // another drive: copy, then delete
+        foreach (string f in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            string dest = Path.Combine(to, f.Substring(from.Length + 1));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            File.Copy(f, dest, true);
+        }
+        Directory.Delete(from, true);
+    }
+
+    // Removes one older copy. Returns a line for the summary.
+    public static string Remove(string dir, string target, List<string> appNames)
+    {
+        try
+        {
+            if (Directory.Exists(Path.Combine(dir, ".git"))) return "• Left " + dir + " as it is: it's a developer copy (git).";
+            Setup.StopRunning(dir);
+            // Your data moves to the new install, unless it already has its own.
+            bool moved = false, kept = false;
+            string oldDb = Path.Combine(dir, "db"), newDb = Path.Combine(target, "db");
+            bool oldHasData = false;
+            try { foreach (string f in Directory.GetFiles(oldDb)) if (!Path.GetFileName(f).StartsWith(".")) oldHasData = true; } catch { }
+            if (oldHasData)
+            {
+                bool newHasData = false;
+                try { foreach (string f in Directory.GetFiles(newDb)) if (!Path.GetFileName(f).StartsWith(".")) newHasData = true; } catch { }
+                if (!newHasData)
+                {
+                    try { if (Directory.Exists(newDb)) Directory.Delete(newDb, true); MoveDir(oldDb, newDb); moved = true; } catch { kept = true; }
+                }
+                else kept = true;
+            }
+            string oldCfg = Path.Combine(dir, "config.json"), newCfg = Path.Combine(target, "config.json");
+            if (File.Exists(oldCfg))
+            {
+                if (!File.Exists(newCfg)) { try { File.Move(oldCfg, newCfg); moved = true; } catch { kept = true; } }
+                else kept = true;
+            }
+            ClearProgramFiles(dir, appNames, false);
+            // Whatever is left is data (a db folder that couldn't move, settings backups) or not the app's.
+            bool gone = false;
+            if (!kept)
+            {
+                foreach (string e in Directory.GetFileSystemEntries(dir))
+                {
+                    string n = Path.GetFileName(e);
+                    if (IsData(n) && n != "config.json" && n != "db") { try { File.Delete(e); } catch { } }  // old settings backups
+                    else if (n.Equals("db", StringComparison.OrdinalIgnoreCase) && !HasEntries(e)) { try { Directory.Delete(e, true); } catch { } }
+                    else if (n.Equals("db", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // only placeholders left (such as .gitkeep)
+                        bool real = false;
+                        foreach (string f in Directory.GetFiles(e, "*", SearchOption.AllDirectories)) if (!Path.GetFileName(f).StartsWith(".")) real = true;
+                        if (!real) { try { Directory.Delete(e, true); } catch { } }
+                    }
+                }
+                try { if (!HasEntries(dir)) { Directory.Delete(dir, false); gone = true; } } catch { }
+            }
+            // Its Installed-apps entry, if it was the registered install (the new one replaces it later).
+            string line = "• Removed the copy in " + dir;
+            if (moved) line += " (its decks and settings moved to the new install)";
+            if (kept) line += ". Its old local data is still there, because the new install already has its own";
+            else if (!gone) line += ". Some files in that folder aren't MLPTCG's, so they were left";
+            return line + ".";
+        }
+        catch (Exception ex) { return "• Couldn't fully remove " + dir + ": " + ex.Message; }
+    }
+
+    // Shortcuts that open a copy that's gone (or isn't the new install) are deleted; the installer then adds its own.
+    // Shortcuts to a developer copy (git) stay.
+    public static void TidyShortcuts(string target)
+    {
+        foreach (KeyValuePair<string, string> l in AppShortcuts())
+        {
+            bool current = false;
+            foreach (string d in DirsIn(l.Value))
+                if (Directory.Exists(d) && (Same(d, target) || Directory.Exists(Path.Combine(d, ".git")))) current = true;  // developer copies keep theirs
+            if (!current) Setup.DeleteQuietly(l.Key);
+        }
+    }
+
+    // The app window's browser profile from before the rename (see launch.ps1).
+    public static void RemoveOldAppWindow()
+    {
+        if (Setup.Test) return;
+        try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HarmonyDeckLab"), true); } catch { }
     }
 }
 
