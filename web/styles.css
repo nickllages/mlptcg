@@ -394,9 +394,9 @@ tbody tr:hover{background:var(--sunk)}
 :root[data-palette="applejack"]{--accent:#A95012;--harmony:#32722F;--accent-ink:#FFFFFF;--bg:#F4E8E0;--surface:#FFFFFF;--sunk:#F9F3EE;--line:#EAD5C6;--accent-soft:#F5EAE3;--harmony-soft:#E6EEE6;--harmony-ink:#FFFFFF}
 @media (prefers-color-scheme: dark){:root[data-palette="applejack"]:not([data-theme="light"]){--accent:#F59A52;--harmony:#74C76A;--accent-ink:#140C1A;--bg:#2B1D18;--surface:#302325;--sunk:#3C2C2E;--line:#5B403B;--accent-soft:#4D342C;--harmony-soft:#2E3A30;--harmony-ink:#140C1A}}
 :root[data-palette="applejack"][data-theme="dark"]{--accent:#F59A52;--harmony:#74C76A;--accent-ink:#140C1A;--bg:#2B1D18;--surface:#302325;--sunk:#3C2C2E;--line:#5B403B;--accent-soft:#4D342C;--harmony-soft:#2E3A30;--harmony-ink:#140C1A}
-:root[data-palette="fluttershy"]{--accent:#A84072;--harmony:#7B6608;--accent-ink:#FFFFFF;--bg:#F4E6ED;--surface:#FFFFFF;--sunk:#F9F2F5;--line:#EAD1DD;--accent-soft:#F5E8EE;--harmony-soft:#EFEDE1;--harmony-ink:#FFFFFF}
-@media (prefers-color-scheme: dark){:root[data-palette="fluttershy"]:not([data-theme="light"]){--accent:#F49AC4;--harmony:#EBD15F;--accent-ink:#140C1A;--bg:#2B1D27;--surface:#302330;--sunk:#3C2C3A;--line:#5A4054;--accent-soft:#4C3445;--harmony-soft:#463C2D;--harmony-ink:#140C1A}}
-:root[data-palette="fluttershy"][data-theme="dark"]{--accent:#F49AC4;--harmony:#EBD15F;--accent-ink:#140C1A;--bg:#2B1D27;--surface:#302330;--sunk:#3C2C3A;--line:#5A4054;--accent-soft:#4C3445;--harmony-soft:#463C2D;--harmony-ink:#140C1A}
+:root[data-palette="fluttershy"]{--accent:#7B6608;--harmony:#A84072;--accent-ink:#FFFFFF;--bg:#FAF3D5;--surface:#FFFFFF;--sunk:#FCF9E9;--line:#F5E9B2;--accent-soft:#FAF4D9;--harmony-soft:#F5E8EE;--harmony-ink:#FFFFFF}
+@media (prefers-color-scheme: dark){:root[data-palette="fluttershy"]:not([data-theme="light"]){--accent:#EBD15F;--harmony:#F49AC4;--accent-ink:#140C1A;--bg:#2A2419;--surface:#302827;--sunk:#3B322F;--line:#584C3D;--accent-soft:#4A402F;--harmony-soft:#483142;--harmony-ink:#140C1A}}
+:root[data-palette="fluttershy"][data-theme="dark"]{--accent:#EBD15F;--harmony:#F49AC4;--accent-ink:#140C1A;--bg:#2A2419;--surface:#302827;--sunk:#3B322F;--line:#584C3D;--accent-soft:#4A402F;--harmony-soft:#483142;--harmony-ink:#140C1A}
 :root[data-palette="pinkie"]{--accent:#B92F75;--harmony:#176E98;--accent-ink:#FFFFFF;--bg:#F6E4ED;--surface:#FFFFFF;--sunk:#FAF0F5;--line:#EECDDE;--accent-soft:#F7E6EE;--harmony-soft:#E3EEF3;--harmony-ink:#FFFFFF}
 @media (prefers-color-scheme: dark){:root[data-palette="pinkie"]:not([data-theme="light"]){--accent:#FF7EC0;--harmony:#6CCCF0;--accent-ink:#140C1A;--bg:#2C1926;--surface:#31202F;--sunk:#3D293A;--line:#5D3A53;--accent-soft:#4F2E44;--harmony-soft:#2D3B4A;--harmony-ink:#140C1A}}
 :root[data-palette="pinkie"][data-theme="dark"]{--accent:#FF7EC0;--harmony:#6CCCF0;--accent-ink:#140C1A;--bg:#2C1926;--surface:#31202F;--sunk:#3D293A;--line:#5D3A53;--accent-soft:#4F2E44;--harmony-soft:#2D3B4A;--harmony-ink:#140C1A}
@@ -431,3 +431,10 @@ tbody tr:hover{background:var(--sunk)}
 /* The palette's second colour: Harmony costs and the assistant's status tag */
 .hcost,.row .nm .hcost{color:var(--harmony);font-weight:700}
 .cw-tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--harmony-soft);color:var(--harmony)}
+/* Password boxes: Show / Hide inside the box, Caps Lock note under it, help after a failed sign-in in an app */
+.pwwrap{position:relative;display:block}
+.pwwrap input{width:100%;padding-right:62px}
+.pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--accent);font:inherit;font-size:12px;font-weight:700;padding:6px 8px;cursor:pointer;border-radius:6px}
+.pweye:hover{background:var(--accent-soft)}
+.capsnote{font-size:12px;font-weight:700;color:var(--warn)}
+.au-help{font-size:13px;margin:0;padding:8px 10px;border-radius:8px;background:var(--sunk);font-weight:400}

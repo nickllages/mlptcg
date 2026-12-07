@@ -951,17 +951,18 @@ function showAuth(mode) {
     <div class="or-line"><span>or with a username</span></div>` : ""}
     <form class="form" id="au-form">
       <label>Username<input id="au-u" autocomplete="username" required></label>
-      <label>Password<input id="au-p" type="password" autocomplete="${mode === "in" ? "current-password" : "new-password"}" required></label>
+      <label>Password${pwField("au-p", mode === "in" ? "current-password" : "new-password")}</label>
       <label id="au-inv-l" ${mode === "in" || S.cloud ? "hidden" : ""}>Invite code<input id="au-inv" autocomplete="off" placeholder="Ask whoever runs the server"></label>
-      <p class="muted" id="au-hint" style="font-size:12px;margin:0" ${mode === "in" ? "hidden" : ""}>${S.cloud ? "One account for the website, the apps and the PC app: your decks, collection and settings follow you to every device. No email needed. At least 8 characters; there's no password reset, so keep it in your password manager." : "Passwords are stored as salted PBKDF2 hashes on the host PC. At least 8 characters. The very first account needs no invite code and becomes the admin."}</p>
+      <p class="muted" id="au-hint" style="font-size:12px;margin:0" ${mode === "in" ? "hidden" : ""}>${S.cloud ? "One account for the website, the apps and the PC app: your decks, collection and settings follow you to every device. No email needed. At least 8 characters. Pick a password you'll remember: you type it in each app, and there's no password reset." : "Passwords are stored as salted PBKDF2 hashes on the host PC. At least 8 characters. The very first account needs no invite code and becomes the admin."}</p>
       <div class="err" id="au-err"></div>
+      <p class="muted au-help" id="au-help" hidden></p>
       <div class="btnrow"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="au-go" type="submit">${mode === "in" ? "Sign in" : "Create account"}</button></div>
     </form>`);
   segBind($("#au-mode"), v => showAuth(v));
   if ($("#au-google")) $("#au-google").onclick = async () => { $("#au-google").disabled = true; try { await MLPCloud.google(); } catch (er) { $("#au-err").textContent = er.message; $("#au-google").disabled = false; } };
   $("#au-u").focus();
   $("#au-form").onsubmit = async e => {
-    e.preventDefault(); $("#au-err").textContent = ""; $("#au-go").disabled = true;
+    e.preventDefault(); $("#au-err").textContent = ""; $("#au-help").hidden = true; $("#au-go").disabled = true;
     try {
       const res = await api("POST", mode === "in" ? "/login" : "/register", {username: $("#au-u").value, password: $("#au-p").value, invite: mode === "up" ? $("#au-inv").value : undefined});
       if (res.token && apiBase()) lsSet("hdl-token", res.token);
@@ -970,9 +971,35 @@ function showAuth(mode) {
       for (const d of local) if (!S.decks.some(x => x.id === d.id)) { try { const r = await api("PUT", "/decks/" + encodeURIComponent(d.id), d); S.decks.push(r.deck); } catch {} }
       if (local.length) lsSet("hdl-local-decks", []);
       closeLayer(); toast(`Signed in as ${S.me.username}`); route();
-    } catch (er) { $("#au-err").textContent = er.message; $("#au-go").disabled = false; }
+    } catch (er) {
+      $("#au-err").textContent = er.message; $("#au-go").disabled = false;
+      // In the apps, a wrong password is often one the browser filled in on the website: it isn't offered here.
+      if (S.cloud && mode === "in" && /wrong username or password/i.test(er.message) && (S.server || IS_NATIVE)) {
+        $("#au-help").innerHTML = "Signed in on the website without typing your password? Your browser filled it in there, and it can't do that in " +
+          (IS_NATIVE ? "this app" : "the PC app") + ". On the website, click your name at the top right and use <b>Change password</b> to set one you know " +
+          "(your browser fills in the current one), then sign in here with it. Usernames don't care about capitals; passwords do.";
+        $("#au-help").hidden = false;
+      }
+    }
   };
 }
+/* A password box with a Show button, and a note when Caps Lock is on (both help when a password has to be typed). */
+function pwField(id, autocomplete, extra) {
+  return `<span class="pwwrap"><input id="${id}" type="password" autocomplete="${autocomplete}" required ${extra || ""}><button type="button" class="pweye" data-pw="${id}" aria-pressed="false" aria-label="Show password">Show</button></span><span class="capsnote" data-caps="${id}" hidden>Caps Lock is on</span>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".pweye"); if (!b) return;
+  e.preventDefault();
+  const inp = document.getElementById(b.dataset.pw); if (!inp) return;
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  b.textContent = show ? "Hide" : "Show"; b.setAttribute("aria-pressed", String(show)); b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  inp.focus();
+});
+for (const ev of ["keydown", "keyup"]) document.addEventListener(ev, e => {
+  const inp = e.target; if (!inp || !inp.closest || !inp.closest(".pwwrap") || !e.getModifierState) return;
+  const note = document.querySelector(`[data-caps="${inp.id}"]`); if (note) note.hidden = !e.getModifierState("CapsLock");
+});
 function showAccount() {
   openModal(`<h2 style="font-size:20px">${esc(S.me.username)}${S.me.is_admin ? ` <span class="tag acc">admin</span>` : ""}</h2>
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
@@ -980,8 +1007,9 @@ function showAccount() {
     ${S.cloud && S.server ? `<p style="font-size:14px">Had an account in this PC's own MLPTCG before? <button class="btn small" id="ac-import" type="button">Copy its decks and collection here</button></p>` : ""}
     ${S.canSetupAI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
     ${S.me.google ? `<p class="muted" style="font-size:13px">You sign in with Google.</p>` : `<form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
-      <label>Current password<input type="password" id="pw-old" autocomplete="current-password" required></label>
-      <label>New password<input type="password" id="pw-new" autocomplete="new-password" minlength="8" required></label>
+      <label>Current password${pwField("pw-old", "current-password")}</label>
+      <label>New password${pwField("pw-new", "new-password", 'minlength="8"')}</label>
+      <p class="muted" style="font-size:12px;margin:0">Pick one you'll remember: you type it to sign in on the apps and the PC app.</p>
       <div class="err" id="pw-err"></div>
       <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>`}
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
@@ -1107,7 +1135,7 @@ const PALETTES = [
   {id: "", name: "Berry", sub: "MLPTCG default", c: ["#B8306F", "#137473"], d: ["#FF6CAE", "#48C7C3"]},
   {id: "twilight", name: "Twilight Sparkle", sub: "Magic", c: ["#7B3FB0", "#BA2C6F"], d: ["#B98AF0", "#F07AB6"]},
   {id: "applejack", name: "Applejack", sub: "Honesty", c: ["#A95012", "#32722F"], d: ["#F59A52", "#74C76A"]},
-  {id: "fluttershy", name: "Fluttershy", sub: "Kindness", c: ["#A84072", "#7B6608"], d: ["#F49AC4", "#EBD15F"]},
+  {id: "fluttershy", name: "Fluttershy", sub: "Kindness", c: ["#7B6608", "#A84072"], d: ["#EBD15F", "#F49AC4"]},
   {id: "pinkie", name: "Pinkie Pie", sub: "Laughter", c: ["#B92F75", "#176E98"], d: ["#FF7EC0", "#6CCCF0"]},
   {id: "rarity", name: "Rarity", sub: "Generosity", c: ["#4B4FB5", "#226E95"], d: ["#9EA2F5", "#6FC8EE"]},
   {id: "rainbow", name: "Rainbow Dash", sub: "Loyalty", c: ["#176BAE", "#BE3323"], d: ["#6CC0F5", "#FF7A6B"]},
