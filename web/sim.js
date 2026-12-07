@@ -1086,17 +1086,42 @@ function playCard(g, seat, u, target, prepaid) {
   }
   return null;
 }
-function tapAbility(g, seat, col, kind) {
-  const sl = g.p[seat].adv[col]; if (!sl) return "No Character there.";
+/* The ops an activated ability runs: the Character's own, else one its Item grants, else a [Tap] ability it gained. */
+function abilOps(g, sl, kind) {
+  const own = parse(sl.c.id)[kind]; if (own && own.length) return own;
+  const gr = sl.item && parse(sl.item.id).grant; if (gr && gr[kind] && gr[kind].length) return gr[kind];
+  if (kind === "tap" && sl.gtap && sl.gtap.turn === g.turn) return sl.gtap.ops;
+  return [];
+}
+/* Why this ability can't be used right now, or null when every requirement is met: its own turn, every part of its cost
+   ([Tap], removing the Treat, discarding), its "Only use when…" condition, and something for it to act on (a target to
+   choose, a Present to unwrap, an empty slot to move to). The Ability buttons only show when this is null. */
+function abilBlock(g, seat, col, kind) {
+  const sl = g.p[seat] && g.p[seat].adv[col]; if (!sl) return "No Character there.";
+  const ops = abilOps(g, sl, kind); if (!ops.length) return "It has no ability like that.";
   // Activated abilities are all [Adventure] abilities, and those are used only in their owner's own turn.
   if (g.active !== seat) return "[Adventure] abilities can only be used during your own turn.";
+  if (g.winner != null || g.pick || g.pay || g.q.length) return "Finish the current step first.";
   const ou = parse(sl.c.id).passive.find(p => p.p === "onlyuse" && !onlyCondOk(g, seat, p, sl.c.u, sl));
   if (ou && ou.adorned) return "This ability can only be used while the Character is Adorned with an Item.";
   if (ou && ou.empty) return "This ability needs an empty slot in your Adventure Area.";
   if (ou) return `${CN(sl.c.id).name}'s ability can't be used now: ${onlyText(sl.c.id)}`;
-  if (kind === "tap") { if (sl.tapped) return "That Character is already tapped."; sl.tapped = true; }
-  if (kind === "act" && !sl.tok.Treat) return "It needs a Treat to use that ability.";
-  if (kind === "dact" && !g.p[seat].hand.length) return "You need a card in hand to discard for that ability.";
+  if (kind === "tap" && sl.tapped) return "That Character is already tapped.";
+  if ((kind === "act" || ops.some(o => o.t === "removetreat")) && !(sl.tok && sl.tok.Treat)) return `${CN(sl.c.id).name} needs a Treat on it to use that ability.`;
+  const disc = ops.find(o => o.t === "pick" && o.zone === "hand" && o.acts.some(a => a.a === "discard") && o.must);
+  const need = disc ? disc.n : kind === "dact" ? 1 : 0;
+  if (g.p[seat].hand.length < need) return `You need ${need} card${need === 1 ? "" : "s"} in hand to discard for that ability.`;
+  if (ops.some(o => o.t === "unwrapone" || o.t === "unwrap") && !hasTok(sl, "Present")) return `${CN(sl.c.id).name} has no Present to unwrap.`;
+  if (ops.some(o => o.t === "selfmove") && !g.p[seat].adv.some(x => !x)) return "There's no empty slot in your Adventure Area to move to.";
+  // The effect itself: if it starts by choosing a target and there's none, there's nothing to use it on.
+  const eff = ops.find(o => o !== disc && o.t !== "removetreat");
+  if (eff && eff.t === "pick" && !candidates(g, {seat, card: {u: sl.c.u, id: sl.c.id}}, eff).length) return `There's no valid target: ${eff.label || "nothing to choose"}.`;
+  return null;
+}
+function tapAbility(g, seat, col, kind) {
+  const why = abilBlock(g, seat, col, kind); if (why) return why;
+  const sl = g.p[seat].adv[col];
+  if (kind === "tap") sl.tapped = true;
   log(g, seat, `${CN(sl.c.id).name} used its ${kind === "tap" ? "[Tap]" : kind === "dact" ? "[Discard]" : "[Remove the Treat]"} ability.`);
   if (!queue(g, seat, sl.c, kind)) {
     const gr = sl.item && parse(sl.item.id).grant;
@@ -1575,9 +1600,8 @@ function slotHtml(seat, col) {
       + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
-      + (() => { if (!canAct(seat) || g.winner != null || g.active !== seat) return ""; const p = parse(sl.c.id), gr = sl.item && parse(sl.item.id).grant;
-          const canTap = !sl.tapped && (p.tap.length || (gr && gr.tap.length) || (sl.gtap && sl.gtap.turn === g.turn)), canAct2 = p.act.length && sl.tok.Treat;
-          const canD = p.dact.length && P.hand.length;
+      + (() => { if (!canAct(seat) || g.winner != null || g.active !== seat) return "";
+          const canTap = !abilBlock(g, seat, col, "tap"), canAct2 = !abilBlock(g, seat, col, "act"), canD = !abilBlock(g, seat, col, "dact");
           return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : canD ? `<button class="abil" data-abil="dact:${seat}:${col}" title="Discard a card to use the ability">Ability</button>` : ""; })();
   }
   const tt = TT.has(rk);
@@ -1891,11 +1915,13 @@ function selActions() {
     if (!myMain && c.type !== "item") hint = g.active === L.s ? "Finish the current step first." : "You can play cards in your own Main Phase.";
     more.push(b("plan", "Make a Plan"), b("rest", "Discard"), b("top", "Top of deck"), b("bottom", "Bottom of deck"));
   } else if (L.z === "adv") {
-    const p = parse(L.card.id), gr = L.slot.item && parse(L.slot.item.id).grant, offTurn = g.active !== L.s;
-    if (p.tap.length || (gr && gr.tap.length) || (L.slot.gtap && L.slot.gtap.turn === g.turn)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped || offTurn, "go bigbtn"));
-    if (p.act.length) main.push(b("actab", "Use [Remove Treat] ability", !L.slot.tok.Treat || offTurn, "go bigbtn"));
-    if (p.dact.length) main.push(b("dactab", "Use [Discard] ability", !g.p[L.s].hand.length || offTurn, "go bigbtn"));
-    if (main.length && offTurn) hint = "[Adventure] abilities can only be used during your own turn.";
+    const why = {}; for (const k of ["tap", "act", "dact"]) if (abilOps(g, L.slot, k).length) why[k] = abilBlock(g, L.s, L.col, k);
+    const tapLabel = abilOps(g, L.slot, "tap").some(o => o.t === "removetreat") ? "Use [Tap, Remove Treat] ability" : "Use [Tap] ability";
+    if ("tap" in why) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : tapLabel, !!why.tap, "go bigbtn"));
+    if ("act" in why) main.push(b("actab", "Use [Remove Treat] ability", !!why.act, "go bigbtn"));
+    if ("dact" in why) main.push(b("dactab", "Use [Discard] ability", !!why.dact, "go bigbtn"));
+    const firstWhy = Object.values(why).find(Boolean);
+    if (main.length && firstWhy && Object.values(why).every(Boolean)) hint = firstWhy;
     if (hasTok(L.slot, "Present")) main.push(b("unwrap", "Unwrap Present", g.phase === "over" || !!g.pick, "go bigbtn"));
     if (!main.length && freeOk()) hint = "Tap an empty slot on your side to move this Character.";
     more.push(b("plus", "+1 Insp"), b("minus", "−1 Insp"), b("treat", L.slot.tok.Treat ? "Remove Treat" : "Add Treat"), b("tap", L.slot.tapped ? "Untap" : "Tap"),
