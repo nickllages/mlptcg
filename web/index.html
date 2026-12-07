@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&family=JetBrains+Mono:wght@500&display=swap">
 <style>:root{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}[hidden]{display:none!important}img{max-width:100%}</style>
-<script>try{var t=JSON.parse(localStorage.getItem("hdl-theme")||'"system"');if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script>try{var t=JSON.parse(localStorage.getItem("hdl-theme")||'"system"');if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;var p=JSON.parse(localStorage.getItem("hdl-palette")||'""');if(p)document.documentElement.dataset.palette=p;}catch(e){}</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -51,6 +51,7 @@
       <div class="mi" data-views="download"><a class="mbtn" href="#download" data-view="download">Download</a></div>
     </nav>
     <button class="themebtn" id="themebtn" aria-label="Colour theme" title="Colour theme"></button>
+    <a class="themebtn setbtn" href="#settings" data-view="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></a>
     <button class="userbtn" id="userbtn">Sign in</button>
   </div>
 </header>
@@ -110,7 +111,6 @@
         <ul id="d-arch-list" role="listbox" hidden></ul>
       </div>
       <label class="field">Search<input type="search" id="d-q" placeholder="Deck, player, event or card"></label>
-      <label class="check" id="d-own-wrap" hidden><input type="checkbox" id="d-own"> Decks I can build first</label>
     </div>
     <div id="d-list"></div>
   </section>
@@ -203,8 +203,6 @@
     <div id="o-gate"></div>
     <div id="o-body" hidden>
       <div class="summary" id="o-summary"></div>
-      <div class="zonehead"><h3>Decks you're closest to building</h3><span class="muted" style="font-size:12px">Complete decklists, by share of cards you own</span></div>
-      <div class="decks" id="o-build" style="margin:8px 0 18px"></div>
       <div class="bar">
         <label class="field">Search<input type="search" id="o-q" placeholder="Card name or number"></label>
         <label class="field">Type<select id="o-type"></select></label>
@@ -380,6 +378,25 @@
     </div>
   </section>
 
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings" hidden>
+    <div class="head"><div><h1>Settings</h1><p>How the app looks on this device, and where its card and deck data comes from.</p></div></div>
+    <div class="setgrid">
+      <div class="setpane">
+        <h2>Colour theme</h2>
+        <div class="seg" id="st-theme" role="group" aria-label="Colour theme">
+          <button data-v="system" aria-pressed="false">◐ Auto</button><button data-v="light" aria-pressed="false">☀ Light</button><button data-v="dark" aria-pressed="false">☾ Dark</button>
+        </div>
+        <h2 style="margin-top:18px">Colour palette</h2>
+        <p class="muted">Dress the app in a pony's colours. It works with light and dark mode.</p>
+        <div class="palettes" id="st-palettes" role="radiogroup" aria-label="Colour palette"></div>
+      </div>
+      <div class="setpane">
+        <h2>Data</h2>
+        <div id="st-data" class="muted"></div>
+      </div>
+    </div>
+  </section>
   <p class="foot" id="foot"></p>
 </main>
 

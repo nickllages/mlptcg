@@ -170,6 +170,7 @@ async function refreshAccount() {
       S.own = c.collection || {}; S.decks = dk.decks || [];
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
   } catch { S.online = false; S.me = null; S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
+  S.meKnown = true; applyPalette(PALETTE); if (!$("#v-settings").hidden) renderSettings();  // Spike's palette depends on the account
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
     $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, create a room and send the code to a friend. Accounts, collections and the AI assistant need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
@@ -279,7 +280,7 @@ function showReplacements(id, push, swap) {
     return `<h2 style="font-size:20px">Replacements for ${esc(c.name)}</h2><div class="mono muted">${esc(k)}${state.data && state.data.archetype ? " · ranked for " + esc(state.data.archetype) : ""}</div>
       ${S.me ? `<label class="check" style="margin-top:8px"><input type="checkbox" id="r-own" ${state.ownedOnly ? "checked" : ""}> Only cards I own</label>` : ""}
       ${state.loading ? `<p class="muted">Searching…</p>` : state.err ? `<p class="err">${esc(state.err)}</p>` : !opts.length ? `<p class="muted">No similar cards found.</p>` :
-      `<div class="repl">${opts.map(o => `<div class="row"><div data-card="${esc(o.id)}">${art(o.id)}</div><div class="nm" data-card="${esc(o.id)}"><b>${esc(o.name)}</b><span><span class="mono">${esc(o.id)}</span>${o.cost != null ? " · " + o.cost + " Harmony" : ""}${o.owned != null ? ` · <span class="${o.owned ? "owned-tag" : "short-tag"}">own ${o.owned}</span>` : ""}${swap && B.main[o.id] ? ` · ${B.main[o.id]} already in deck` : ""}</span><div class="why">${esc((o.why || []).join(" · "))}</div></div>
+      `<div class="repl">${opts.map(o => `<div class="row"><div data-card="${esc(o.id)}">${art(o.id)}</div><div class="nm" data-card="${esc(o.id)}"><b>${esc(o.name)}</b><span><span class="mono">${esc(o.id)}</span>${o.cost != null ? ' · <span class="hcost">' + o.cost + " Harmony</span>" : ""}${o.owned != null ? ` · <span class="${o.owned ? "owned-tag" : "short-tag"}">own ${o.owned}</span>` : ""}${swap && B.main[o.id] ? ` · ${B.main[o.id]} already in deck` : ""}</span><div class="why">${esc((o.why || []).join(" · "))}</div></div>
         <div class="ctrl">${swap ? `<button class="btn small primary" data-swapin="${esc(o.id)}">Swap in</button>` : `<button class="btn small" data-add="${esc(o.id)}">Add</button>`}</div></div>`).join("")}</div>`}`;
   }, push, () => {
     const r = $("#r-own"); if (r) r.onchange = () => { state.ownedOnly = r.checked; load(); };
@@ -504,16 +505,12 @@ function deckCard(d) {
 const dCombo = archCombo($("#d-arch-q"), $("#d-arch-list"), () => DS.arch, id => { DS.arch = id; renderDecks(); }, {anyLabel: "Any archetype"});
 function renderDecks() {
   segSet($("#d-source"), DS.source); dCombo.sync(); $("#d-q").value = DS.q;
-  $("#d-own-wrap").hidden = !S.me; $("#d-own").checked = DS.own; lsSet("hdl-ds", DS);
+  lsSet("hdl-ds", DS);
   let ds = DS.arch ? (ARCH_BY_ID.get(DS.arch) || {decks: []}).decks.slice() : DECKS.slice();
   if (DS.source === "tour") ds = ds.filter(d => d.tour); else if (DS.source === "community") ds = ds.filter(d => !d.tour);
   const q = DS.q.trim().toLowerCase();
   if (q) ds = ds.filter(d => [d.name, d.player, d.event, d.arch, d.storyTitle, d.themes.join(" "), (d.tags || []).join(" ")].join(" ").toLowerCase().includes(q) || [...d.mainM.keys(), ...d.sceneM.keys()].some(k => (C[k] && C[k].name.toLowerCase().includes(q)) || k.toLowerCase() === q));
   if (!ds.length) { $("#d-list").innerHTML = `<div class="empty">No decks match. Clear the search or pick another archetype.</div>`; return; }
-  if (S.me && DS.own) {
-    ds = ds.filter(d => d.legal).map(d => [ownershipOf(d), d]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
-    $("#d-list").innerHTML = `<div class="event"><h2>Closest to buildable with your collection</h2><div class="when">${ds.length} complete decks</div><div class="decks">${ds.map(deckCard).join("")}</div></div>`; return;
-  }
   const events = new Map(), loose = [];
   for (const d of ds) { if (d.src === "dreamtcg") { const k = d.event + "|" + d.date; if (!events.has(k)) events.set(k, []); events.get(k).push(d); } else loose.push(d); }
   const evs = [...events.values()].sort((a, b) => String(b[0].date).localeCompare(String(a[0].date)));
@@ -524,7 +521,6 @@ function renderDecks() {
 }
 segBind($("#d-source"), v => { DS.source = v; renderDecks(); });
 $("#d-q").addEventListener("input", debounce(e => { DS.q = e.target.value; renderDecks(); }, 180));
-$("#d-own").addEventListener("change", e => { DS.own = e.target.checked; renderDecks(); });
 
 /* ================= Card database ================= */
 const KS = Object.assign({q: "", type: "", set: "", cost: "", kw: "", sort: "set", unrel: false, owned: false}, lsGet("hdl-ks", {}));
@@ -625,7 +621,7 @@ function validate() {
 function cardRow(k, q, zone, extra) {
   const c = C[k] || {name: k}; const o = owned(k);
   const short = zone && o != null && o < q;
-  return `<div class="row"><div data-card="${esc(k)}">${art(k)}</div><div class="nm" data-card="${esc(k)}" title="${esc(txt(c))}"><b>${esc(c.name)}</b><span><span class="mono">${esc(k)}</span>${c.cost != null ? " · " + c.cost + " Harmony" : ""}${c.stage ? " · Stage " + esc(c.stage) : ""}${c.everyday ? " · Everyday" : ""}${extra || ""}${short ? ` · <span class="short-tag">own ${o}/${q}</span>` : (!zone && o) ? ` · <span class="owned-tag">own ${o}</span>` : ""}</span></div>
+  return `<div class="row"><div data-card="${esc(k)}">${art(k)}</div><div class="nm" data-card="${esc(k)}" title="${esc(txt(c))}"><b>${esc(c.name)}</b><span><span class="mono">${esc(k)}</span>${c.cost != null ? ' · <span class="hcost">' + c.cost + " Harmony</span>" : ""}${c.stage ? " · Stage " + esc(c.stage) : ""}${c.everyday ? " · Everyday" : ""}${extra || ""}${short ? ` · <span class="short-tag">own ${o}/${q}</span>` : (!zone && o) ? ` · <span class="owned-tag">own ${o}</span>` : ""}</span></div>
     <div class="ctrl">${short && S.server && zone !== "story" ? `<button class="btn small" data-replace="${esc(k)}" data-swap="1">Swap</button>` : ""}${zone ? `<button class="btn icon small" data-dec="${esc(k)}" aria-label="Remove one ${esc(c.name)}">−</button><span class="qn">${q}</span>` : ""}<button class="btn icon small" data-inc="${esc(k)}" aria-label="Add one ${esc(c.name)}">+</button></div></div>`;
 }
 function renderBuilder() {
@@ -743,12 +739,11 @@ function renderCollection() {
   const build = DECKS.filter(d => d.legal).map(d => [ownershipOf(d), d]).sort((a, b) => b[0] - a[0]);
   const cv = deckValue([S.own]);
   $("#o-summary").innerHTML = `<div class="stat"><b>${uniq}</b><span>of ${rel.length} released cards owned</span></div><div class="stat"><b>${copies}</b><span>copies in total</span></div><div class="stat"><b>${playsets}</b><span>full playsets (4+)</span></div><div class="stat"><b>${build.filter(x => x[0] >= 1).length}</b><span>complete decks you can build today</span></div><div class="stat"><b>${money(cv.v)}</b><span>estimated value of ${cv.n} priced cards</span></div>`;
-  $("#o-build").innerHTML = build.slice(0, 6).map(x => deckCard(x[1])).join("");
   $("#o-type").innerHTML = typeOpts(OS.type); $("#o-set").innerHTML = setOpts(OS.set); segSet($("#o-show"), OS.show);
   let list = filterCards({q: OS.q, type: OS.type, set: OS.set, unrel: false}).filter(c => c.type !== "token");
   if (OS.show === "owned") list = list.filter(c => S.own[c.id] > 0); else if (OS.show === "missing") list = list.filter(c => !(S.own[c.id] > 0));
   list.sort(cardSort);
-  $("#o-list").innerHTML = list.length ? list.slice(0, oLimit).map(c => `<div class="row"><div data-card="${esc(c.id)}">${art(c.id)}</div><div class="nm" data-card="${esc(c.id)}"><b>${esc(c.name)}</b><span><span class="mono">${esc(c.id)}</span> · ${esc(typeLabel(c.type))}${c.cost != null ? " · " + c.cost + " Harmony" : ""}</span></div><div class="ctrl">${ownStepper(c.id)}<button class="btn small" data-set4="${esc(c.id)}" title="Set to 4">4</button></div></div>`).join("") : `<div class="empty">No cards match.</div>`;
+  $("#o-list").innerHTML = list.length ? list.slice(0, oLimit).map(c => `<div class="row"><div data-card="${esc(c.id)}">${art(c.id)}</div><div class="nm" data-card="${esc(c.id)}"><b>${esc(c.name)}</b><span><span class="mono">${esc(c.id)}</span> · ${esc(typeLabel(c.type))}${c.cost != null ? ' · <span class="hcost">' + c.cost + " Harmony</span>" : ""}</span></div><div class="ctrl">${ownStepper(c.id)}<button class="btn small" data-set4="${esc(c.id)}" title="Set to 4">4</button></div></div>`).join("") : `<div class="empty">No cards match.</div>`;
   $("#o-more").hidden = list.length <= oLimit; $("#o-more").textContent = `Show more (${list.length - oLimit} left)`;
 }
 $("#o-list").addEventListener("click", e => { const b = e.target.closest("[data-set4]"); if (b) { saveOwn(b.dataset.set4, 4); $$(`[data-ownq="${CSS.escape(b.dataset.set4)}"]`).forEach(x => x.textContent = 4); } });
@@ -906,7 +901,7 @@ function renderCoach() {
   const aiOn = S.ai && S.ai.ready;
   if (collapsed) { w.innerHTML = `<button class="cw-pill" data-coach="expand"><i class="${aiOn ? "on" : ""}"></i>Assistant${COACH ? " · building" : ""}</button>`; return; }
   const recent = CHAT.slice(-4);
-  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="muted" style="font-size:11px">${S.server ? (aiOn ? "Local AI" : "Built-in helper") : "Needs the PC app"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
+  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="cw-tag">${S.server ? (aiOn ? "Local AI" : "Built-in helper") : "Needs the PC app"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
     <div class="cw-body">${COACH ? coachStepHtml() : `<p style="font-size:13px;margin:0 0 6px">I can build a deck with you card by card, rework your open deck, or explain how anything in the app works.</p><div class="chips cw-chips"><button>Combine a Hearth's Warming Eve deck with a Rarity plan control deck</button><button>Rework my open deck to be more aggressive</button><button>Build a Nightmare Night Fluttershy deck with tokens</button><button>How do I save and share a deck?</button></div>`}
       <div class="cw-log" id="cw-log">${recent.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` : `<div class="msg bot">${mdLite(m.content)}</div>`).join("")}${chatBusy ? `<div class="typing">Thinking…</div>` : ""}</div></div>
     <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.server ? "Ask or describe the deck you want…" : "The assistant needs the MLPTCG app for Windows"}" ${S.server ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
@@ -1076,7 +1071,7 @@ function applyTheme(t) {
   if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
   const b = $("#themebtn"); if (b) { b.textContent = THEME_LABEL[t]; b.title = `Colour theme: ${t === "system" ? "follows your device" : t}. Click to change.`; }
   const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  const meta = $('meta[name="theme-color"]'); if (meta) meta.content = dark ? "#141018" : "#B8306F";
+  const meta = $('meta[name="theme-color"]'); if (meta) meta.content = dark ? getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#141018" : getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#B8306F";
 }
 let THEME = lsGet("hdl-theme", "system"); if (!THEMES.includes(THEME)) THEME = "system";
 applyTheme(THEME);
@@ -1084,14 +1079,14 @@ $("#themebtn").addEventListener("click", () => { THEME = THEMES[(THEMES.indexOf(
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(THEME));
 
 /* ================= Routing & start ================= */
-const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules", "download"];
+const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules", "download", "settings"];
 const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
-  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}, download: () => {}};
+  play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: () => {}, download: () => {}, settings: renderSettings};
 window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders, api,
   getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
   route: () => route()};
 function route() {
-  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "consensus";
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";  // the simulator is the start page
   for (const x of VIEWS) $("#v-" + x).hidden = x !== v;
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".menu a[data-view]").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
@@ -1102,7 +1097,40 @@ function route() {
 window.addEventListener("hashchange", () => { closeLayer(); route(); window.scrollTo(0, 0); });
 const nTour = DECKS.filter(d => d.src === "dreamtcg").length, nPr = DECKS.length - nTour;
 const evN = new Set(DECKS.filter(d => d.src === "dreamtcg").map(d => d.event + d.date)).size;
-$("#foot").innerHTML = `Data collected ${esc(D.built || "")}: ${nPr} public decks from <a href="https://ponyrec.net" target="_blank" rel="noopener">PonyRec</a> and ${nTour} placing decks from ${evN} events on <a href="https://dreamtcg.vercel.app/topdecks/" target="_blank" rel="noopener">DreamTCG</a>. Card data and images from PonyRec, English effect text from DreamTCG. A fan-made tool, not affiliated with Kayou or Hasbro.`;
+$("#foot").innerHTML = `A fan-made tool, not affiliated with Kayou or Hasbro. <a href="#settings">Settings and data sources</a>`;
+const DATA_HTML = `<p>Data collected ${esc(D.built || "")}: ${nPr} public decks from <a href="https://ponyrec.net" target="_blank" rel="noopener">PonyRec</a> and ${nTour} placing decks from ${evN} events on <a href="https://dreamtcg.vercel.app/topdecks/" target="_blank" rel="noopener">DreamTCG</a>.</p><p>Card data and images from PonyRec, English effect text from DreamTCG.</p><p>A fan-made tool, not affiliated with Kayou or Hasbro. <a href="privacy.html">Privacy policy</a></p>`;
+
+/* ================= Settings ================= */
+// Colour palettes: the default berry, the Mane Six, and Spike (only for the admin account, i.e. the app's owner).
+const PALETTES = [
+  // c: [main colour, second colour] in light mode, d: in dark mode (the same values as styles.css)
+  {id: "", name: "Berry", sub: "MLPTCG default", c: ["#B8306F", "#137473"], d: ["#FF6CAE", "#48C7C3"]},
+  {id: "twilight", name: "Twilight Sparkle", sub: "Magic", c: ["#7B3FB0", "#BA2C6F"], d: ["#B98AF0", "#F07AB6"]},
+  {id: "applejack", name: "Applejack", sub: "Honesty", c: ["#A95012", "#357832"], d: ["#F59A52", "#74C76A"]},
+  {id: "fluttershy", name: "Fluttershy", sub: "Kindness", c: ["#A84072", "#7B6608"], d: ["#F49AC4", "#EBD15F"]},
+  {id: "pinkie", name: "Pinkie Pie", sub: "Laughter", c: ["#B92F75", "#176E98"], d: ["#FF7EC0", "#6CCCF0"]},
+  {id: "rarity", name: "Rarity", sub: "Generosity", c: ["#4B4FB5", "#226E95"], d: ["#9EA2F5", "#6FC8EE"]},
+  {id: "rainbow", name: "Rainbow Dash", sub: "Loyalty", c: ["#176BAE", "#BE3323"], d: ["#6CC0F5", "#FF7A6B"]},
+  {id: "spike", name: "Spike", sub: "Number one assistant", c: ["#6A3BAA", "#2A762F"], d: ["#B48CF2", "#85E07A"], admin: true},
+];
+// Until the account has loaded, keep a saved owner-only palette rather than flashing back to the default.
+const paletteOk = id => { const p = PALETTES.find(x => x.id === id); return !!p && (!p.admin || !S.meKnown || !!(S.me && S.me.is_admin)); };
+let PALETTE = lsGet("hdl-palette", "");
+function applyPalette(id) {
+  if (!paletteOk(id)) id = "";
+  if (id) document.documentElement.dataset.palette = id; else delete document.documentElement.dataset.palette;
+  applyTheme(THEME);  // the browser bar colour follows the palette too
+}
+function renderSettings() {
+  applyPalette(PALETTE);
+  segSet($("#st-theme"), THEME);
+  $("#st-palettes").innerHTML = PALETTES.filter(p => !p.admin || (S.me && S.me.is_admin)).map(p =>
+    `<button class="pal" role="radio" aria-checked="${p.id === (paletteOk(PALETTE) ? PALETTE : "")}" data-pal="${p.id}"><span class="sw" style="--sa:${p.c[0]};--sh:${p.c[1]};--sad:${p.d[0]};--shd:${p.d[1]}"></span><span class="pn"><b>${esc(p.name)}</b><small>${esc(p.sub)}${p.admin ? " · only you" : ""}</small></span></button>`).join("");
+  $("#st-data").innerHTML = DATA_HTML;
+}
+$("#st-theme").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; THEME = b.dataset.v; lsSet("hdl-theme", THEME); applyTheme(THEME); renderSettings(); });
+$("#st-palettes").addEventListener("click", e => { const b = e.target.closest("[data-pal]"); if (!b) return; PALETTE = b.dataset.pal; lsSet("hdl-palette", PALETTE); applyPalette(PALETTE); renderSettings(); });
+applyPalette(PALETTE);
 
 /* Installable app (PWA) */
 let installEvt = null;

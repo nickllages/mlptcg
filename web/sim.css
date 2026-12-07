@@ -24,7 +24,7 @@
 .sbtn{border:1px solid var(--tbl-line);background:rgba(255,255,255,.06);color:var(--tbl-ink);border-radius:8px;padding:6px 11px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .sbtn:hover:not(:disabled){background:rgba(255,255,255,.14)}
 .sbtn:disabled{opacity:.4;cursor:not-allowed}
-.sbtn.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.sbtn.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .sbtn.warn{background:#7a2232;border-color:#a8344a}
 .sbtn.sm{padding:4px 8px;font-size:12px}
 .sbtn:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
@@ -100,6 +100,9 @@
 .side.opp .srow.storyrow{padding-left:calc(var(--pcw) + 10px)}
 .side.opp .scenes{flex-direction:row-reverse;padding:4px 4px 4px 14px}
 .side.opp .scenes .zl{margin:0 0 0 8px !important}
+/* The rival's Scenes run right to left, so overlap leftwards: overlapping rightwards would cover the label. */
+.side.opp .scenes .sc{margin-right:0;margin-left:calc(var(--cw) * -.42)}
+.side.opp .scenes .sc.tap{margin-inline:calc(var(--cw) * .12)}
 .pile{display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;border-radius:10px;padding:2px}
 .pile .cnt{font-size:11px;font-weight:800;color:var(--tbl-ink);background:var(--tbl-chip);border-radius:5px;padding:0 6px;font-variant-numeric:tabular-nums}
 .pile .empty{padding:0;width:calc(clamp(34px, min(4.6vw, 5.8vh), 72px) * var(--scale, 1));height:calc(clamp(34px, min(4.6vw, 5.8vh), 72px) * var(--scale, 1) * 1.378);border:2px dashed rgba(255,255,255,.25);border-radius:calc(var(--cw)*.07)}
@@ -117,7 +120,7 @@
 .stage.done > .sc{filter:saturate(.6) brightness(.85)}
 .stage .plan{position:absolute;left:0;bottom:0;z-index:0;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .stage .plan .sc span{display:none}
-.stage .plan > span{position:absolute;left:0;right:0;bottom:1px;text-align:center;font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 2px rgba(0,0,0,.7);pointer-events:none}
+.stage .plan > span{position:absolute;left:0;right:0;bottom:1px;text-align:center;font-size:min(9px, calc(var(--lcw) * .3));font-weight:800;letter-spacing:.04em;overflow:hidden;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 2px rgba(0,0,0,.7);pointer-events:none}
 @media (hover:hover){.stage > .sc.land:hover{transform:scale(3.2);z-index:40;box-shadow:0 10px 30px rgba(0,0,0,.6)}}
 .ins-img.land img,.ins-img.land .art{aspect-ratio:780/559}
 .zoomcard.land img{width:min(560px,86vw,calc(70vh * 1.395));aspect-ratio:780/559;border-radius:14px;object-fit:cover}
@@ -204,8 +207,13 @@ details.logbox .log{margin-top:7px}
 .log div{color:var(--tbl-muted)}
 .log div b{color:var(--tbl-ink)}
 .log .me{color:#F7C6DD}
-.reveal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;display:flex;gap:14px;align-items:center;background:rgba(10,6,14,.92);border:1px solid var(--glow);border-radius:14px;padding:14px 18px;max-width:min(560px,90%);animation:pop .25s ease;pointer-events:none}
-.reveal .sc{--cw:110px}
+.reveal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;display:flex;gap:14px;align-items:center;background:rgba(10,6,14,.92);border:1px solid var(--glow);border-radius:14px;padding:14px 40px 14px 18px;max-width:min(520px,90%);pointer-events:none}
+.reveal.fresh{animation:pop .25s ease}
+.reveal .sc{--cw:170px;flex-shrink:0}
+.reveal b{font-size:15px;line-height:1.35}
+.reveal > div:last-child{min-width:150px}
+.reveal .rv-x{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;border:1px solid var(--tbl-line);background:rgba(255,255,255,.08);color:var(--tbl-ink);font-size:20px;line-height:1;cursor:pointer;pointer-events:auto;display:grid;place-items:center}
+.reveal .rv-x:hover,.reveal .rv-x:focus-visible{background:rgba(255,255,255,.18);outline:none}
 .reveal p{margin:4px 0 0;font-size:13px;white-space:pre-line}
 @keyframes pop{from{transform:translate(-50%,-46%) scale(.9);opacity:0}}
 .banner-win{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:rgba(6,3,10,.7)}
@@ -296,8 +304,9 @@ details.logbox .log{margin-top:7px}
   .side > .srow.storyrow > .zl,.side > .srow.storyrow > span[style]{display:none}
   .opphand .sc{display:none}
   .opphand .zl{margin-left:4px !important}
+  .opphand .zl .nm{display:none}
   .opphand .brk{display:none}
-  .opphand{max-width:none}
+  .opphand{max-width:none;flex-shrink:0}
   .scenes .zl{display:none}
   .sc.small{--cw:calc(clamp(24px, min(3.4vw, 7.6vh), 40px) * var(--scale, 1))}
   .sc.tiny{--cw:calc(clamp(20px, min(2.6vw, 6.4vh), 32px) * var(--scale, 1))}
@@ -341,8 +350,9 @@ details.logbox .log{margin-top:7px}
   .tut{padding:9px 11px;top:calc(var(--bar-h) + 6px)}
   .tut h3{font-size:15px}
   .tut p{font-size:12px;margin-bottom:6px}
-  .reveal .sc{--cw:70px}
-  .reveal{padding:10px 12px}
+  .reveal .sc{--cw:110px}
+  .reveal{padding:10px 36px 10px 12px}
+  .reveal b{font-size:13px}
 }
 @media (prefers-reduced-motion: reduce){.sc,.reveal,.slot.target,.tut-hl,.tut{transition:none;animation:none}}
 /* online connection indicator in the top bar */
@@ -390,3 +400,41 @@ details.logbox .log{margin-top:7px}
 /* Touch screens (phones, tablets): the Card details panel can be folded away for more playmat. */
 @media (pointer:coarse){.sim-bar .insptog{display:inline-flex}.sim-full.insp-off{--insp-w:0px}.sim-full.insp-off .sim-insp{display:none}}
 @media (orientation:portrait) and (pointer:coarse) and (max-width:820px){.sim-bar .insptog{display:none}}
+/* Measuring pass for fitBoard() in sim.js (added and removed in the same frame, never painted): each part of the
+   board takes its natural height, so the script can see how much room the cards really need. */
+.sim-board.fit-measure{grid-template-rows:max-content max-content max-content !important;align-content:start}
+.sim-board.fit-measure > .side{justify-content:flex-start !important;min-height:auto !important}
+
+/* Lobby: keep the main actions (Start, Create, Join) and Cancel well clear of the fields and of each other */
+.lobby #l-solo,.lobby #l-join{margin-top:14px}
+.lobby .form .btnrow{margin-top:14px;margin-bottom:6px}
+.lobby .btnrow.go-row{display:flex;justify-content:space-between;gap:32px;margin-top:20px}
+.lobby #l-cancel{margin-top:16px}
+.lobby .btnrow.go-row #l-cancel{margin-top:0}
+/* Desktop and tall screens: the Story sits in the middle of each player's half, bigger. The row is three columns
+   (name | Story | rival's hand) with equal side padding, so the Story is centred on the board and clears the
+   raised Deck and Retirement piles at either edge. Short phone screens keep their compact layout (see above). */
+@media (min-height:561px) and (min-width:900px){
+  .side > .srow.storyrow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding-inline:calc(var(--pcw) + 10px)}
+  .side.opp > .srow.storyrow{padding-left:calc(var(--pcw) + 10px)}
+  .side > .srow.storyrow > .zl{grid-column:1;justify-self:start;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .side > .srow.storyrow > .story{grid-column:2}
+  .side > .srow.storyrow > span[style]{display:none}
+  .side > .srow.storyrow > .opphand{grid-column:3;justify-self:end;max-width:100%}
+  .side > .srow.storyrow > .opphand .zl{white-space:normal;text-align:right}
+  /* the rival's face-down hand fans tighter so it stays on one line beside their Story */
+  .side > .srow.storyrow > .opphand .sc{margin-right:calc(var(--cw) * -.8)}
+  .side > .srow.storyrow > .opphand .sc:nth-last-child(3){margin-right:0}
+  .side > .srow.storyrow > .opphand .sc:nth-child(n+9){display:none}  /* the label gives the exact count */
+  .story{--lcw:calc(clamp(38px, min(6vw, 7.6vh), 100px) * var(--scale, 1));gap:12px}
+  .stage .num{font-size:12px;padding:2px 5px}
+}
+/* Rearranging the hand: the other cards part to show where the dragged card will land. */
+.sim-hand .sc{transition:margin .12s ease, transform .12s ease}
+.sim-hand .sc.gap-l{margin-left:calc(var(--cw) * .7)}
+.sim-hand .sc.gap-r{margin-right:calc(var(--cw) * .7)}
+/* Card names in the game log: click to see the card in Card details. */
+.log .lcard{color:var(--glow);font-weight:700;cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px;border-radius:3px}
+.log .lcard:hover,.log .lcard:focus-visible{background:rgba(255,255,255,.08);text-decoration-style:solid;outline:none}
+/* Undo last boost: under the main Contact button */
+.sim-side .undoboost{display:block;width:100%;margin-top:8px}

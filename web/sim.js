@@ -12,7 +12,21 @@ const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const other = s => 1 - s;
 const rid = () => Math.random().toString(36).slice(2, 10);
 const STAGES = ["I", "II", "III", "IV"];
+// Unfinished solo games are no longer kept: clear one saved by an older version.
+try { localStorage.removeItem("hdl-sim-game"); } catch {}
+let RV_SEEN = 0;  // the reveal popup that has already animated in
 const REVEAL_MS = 6000;  // how long a played Event or a revealed Plan stays on screen
+// Each reveal is shown once per device, timed from when it first appeared here (not from the clock of the device that
+// played it, which can be off in online games). Once it has run its time or been closed it never comes back, even if
+// Undo or a resync brings the same reveal back into the game state.
+const RV_T = new Map(), RV_DONE = new Set();
+function rvLeft(rv) {
+  if (!rv || RV_DONE.has(rv.ts)) return 0;
+  if (!RV_T.has(rv.ts)) { if (Math.abs(Date.now() - rv.ts) > 120000) { RV_DONE.add(rv.ts); return 0; } RV_T.set(rv.ts, Date.now()); }
+  const left = REVEAL_MS - (Date.now() - RV_T.get(rv.ts));
+  if (left <= 0) { RV_DONE.add(rv.ts); RV_T.delete(rv.ts); return 0; }
+  return left;
+}
 const PHASES = [["start", "Start"], ["main", "Main"], ["exchange", "Contact"], ["end", "End"]];
 
 /* ================= Table customization ================= */
@@ -462,10 +476,13 @@ const matchOver = g => !g.match || Math.max(...g.match.wins) >= Math.ceil(g.matc
 const slotCard = s => s && CN(s.c.id);
 const isPresent = k => /Present$/i.test(k);
 function hasTok(slot, k) { if (!slot || !slot.tok) return false; return k === "Present" ? Object.keys(slot.tok).some(isPresent) : !!slot.tok[k]; }
+// A card's traits (the 「Nightmare Night」 / 「Unicorn」 an effect can choose). Events and Items have none: the card list
+// tags them with whatever their own text mentions ("Choose 1 「Nightmare Night」…"), which doesn't make them one.
+function traits(c) { return c.type === "event" || c.type === "item" ? [] : (c.kw || []); }
 function matches(g, seat, card, d, slot) {
   if (!card) return false;
   const c = CN(card.id);
-  if (d.kw && d.kw.length) { const kws = c.kw || []; if (!d.kw.some(k => kws.includes(k) || c.name === k)) return false; }
+  if (d.kw && d.kw.length) { const kws = traits(c); if (!d.kw.some(k => kws.includes(k) || c.name === k)) return false; }
   if (d.type && c.type !== d.type) return false;
   const ins = slot ? inspOf(g, seat, slot) : (c.insp || 0);
   if (d.insMax != null && ins > d.insMax) return false;
@@ -1115,8 +1132,10 @@ function seekColumn(g) {
     g.ex.i++;
   }
   g.ex = {i: 3, cur: null, done: true};
-  g.phase = "endready";
   log(g, g.active, `Contact Phase finished.`);
+  // Nothing happens in the End Phase but pressing End turn, so end the turn straight away (it still stops to discard
+  // down to 10, and for any end-of-turn effects that need a choice).
+  if (g.winner == null) endTurn(g); else g.phase = "endready";
 }
 function resolveContact(g) {
   const a = g.active, o = other(a), i = g.ex.cur.i, ca = colFor(g, a, i), co = colFor(g, o, i);
@@ -1150,14 +1169,45 @@ function flipBoost(g, seat, u) {
     return !parse(sc.id).boost.length ? `${CN(sc.id).name} has no Inspo Boost.` : sc.nb === g.turn ? `${CN(sc.id).name}'s Inspo Boost can't be used this turn.`
       : `${CN(sc.id).name}'s Inspo Boost can't boost ${sl ? CN(sl.c.id).name : "that Character"}.`;
   }
-  sc.f = true; g.ex.boost.flips[seat]++;
+  const b = g.ex.boost;
+  if (b.undoSeat !== seat) { b.undo = []; b.undoSeat = seat; }
+  b.undo.push(boostSnap(g, sc.id));
+  sc.f = true; b.flips[seat]++;
   log(g, seat, `${g.p[seat].name} flipped ${CN(sc.id).name} for an Inspo Boost.`);
   queue(g, seat, sc, "boost");
+  return null;
+}
+/* Undo an Inspo Boost: until a player hands over ("Done boosting" / "Resolve Contact"), they can take back their flips
+   one at a time. Each flip saves the game as it was just before (without the log or older saves, to keep it small), so
+   anything the boost set off (Treats, triggered effects) is undone too. A boost that drew, revealed or moved hidden
+   cards can't be undone, so nobody can peek and take it back. */
+function boostSnap(g, id) {
+  const b = g.ex.boost, keep = b.undo, lg = g.log;
+  b.undo = []; g.log = [];
+  const snap = JSON.stringify(g);
+  b.undo = keep; g.log = lg;
+  return {id, snap};
+}
+function hiddenKey(g) { return JSON.stringify([g.p.map(P => [P.main.length, P.hand.length, (P.sdeck || []).length]), g.reveal && g.reveal.ts]); }
+function canUndoBoost(g, seat) {
+  const b = g.ex && g.ex.boost;
+  return !!(b && boostSeat(g) === seat && b.undoSeat === seat && b.undo && b.undo.length && !g.pick && !g.q.length && !g.pay);
+}
+function undoBoost(g, seat) {
+  if (!canUndoBoost(g, seat)) return "There's no boost to undo.";
+  const b = g.ex.boost, last = b.undo[b.undo.length - 1], before = JSON.parse(last.snap);
+  if (hiddenKey(before) !== hiddenKey(g)) return `${CN(last.id).name}'s boost drew or revealed cards, so it can't be undone.`;
+  const stack = b.undo.slice(0, -1), lg = g.log;
+  for (const k of Object.keys(g)) delete g[k];
+  Object.assign(g, before);
+  g.log = lg; g.ex.boost.undo = stack; g.ex.boost.undoSeat = seat;
+  log(g, seat, `${g.p[seat].name} took back the Inspo Boost from ${CN(last.id).name}.`);
   return null;
 }
 /* "Done boosting": hand over to the rival, or resolve the Contact once both are done. */
 function boostDone(g) {
   const b = g.ex && g.ex.boost; if (!b) return;
+  b.undo = []; b.undoSeat = null;  // once handed over, boosts can't be taken back
   if (b.stage === "active" && boostable(g, other(g.active)) && !g.p[other(g.active)].empty) { b.stage = "rival"; return; }
   b.stage = "done"; resolveContact(g);
 }
@@ -1295,7 +1345,6 @@ async function commit(fn) {
   toast("The game was busy; try that again.");
 }
 function afterChange() {
-  if (G && !NET && !G.tut) lsSet("hdl-sim-game", G);
   render();
 }
 async function poll() {
@@ -1543,7 +1592,7 @@ function sideHtml(seat, isOpp) {
     return `<div class="stage ${P.stage === i + 1 ? "on" : ""} ${P.stage > i + 1 ? "done" : ""} ${plan ? "has-plan" : ""}" ${canAct(seat) ? `data-drop="plan:${seat}"` : ""}>${pl}${st}<span class="num">${STAGES[i]}</span>${here}</div>`;
   }).join("");
   const mc = P.mc ? `<div class="mcbox ${P.stage ? "left" : ""}">${P.stage ? `<div class="sc small mcghost"></div>` : mcCard}<span class="lvl">Start</span></div>` : "";
-  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px">${esc(P.name)} · Hand ${P.hand.length}</span></div>` : "";
+  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px"><span class="nm">${esc(P.name)} · </span>Hand ${P.hand.length}</span></div>` : "";
   const mat = bgCss(isOpp ? "oppMat" : "mat", isOpp ? SET.oppMat : SET.mat);
   return `<div class="side ${isOpp ? "opp" : "me"}" style="${mat}">
     <div class="srow adv">${cols.map(c => slotHtml(seat, c)).join("")}</div>
@@ -1553,6 +1602,39 @@ function sideHtml(seat, isOpp) {
 }
 function phaseKey(g) { return g.phase === "discard" || g.phase === "endready" ? "end" : g.phase === "mulligan" ? "start" : g.phase; }
 /* Left panel: the card being read (last tapped or hovered), with its live cost and Inspiration. */
+// Card names in the game log become links to Card details. Only names of cards in this game are matched, longest
+// first, so "Zecora" doesn't steal part of a longer name.
+let LOGRX = null, LOGRX_KEY = "", LOGIDS = null;
+function logNames(g) {
+  const ids = new Set(), add = c => { if (c && c.id) ids.add(c.id); };
+  for (const P of g.p) {
+    for (const z of ["main", "hand", "rest", "sdeck", "scenes", "plans"]) (P[z] || []).forEach(add);
+    (P.adv || []).forEach(sl => { if (sl) { add(sl.c); add(sl.item); } });
+    if (P.mc) ids.add(P.mc);
+  }
+  (g.res || []).forEach(add);
+  const key = [...ids].sort().join(",");
+  if (key !== LOGRX_KEY) {
+    LOGRX_KEY = key; LOGIDS = new Map();
+    for (const id of ids) { const c = CN(id); if (c && c.name && c.type !== "token" && !LOGIDS.has(c.name)) LOGIDS.set(c.name, id); }
+    const names = [...LOGIDS.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    LOGRX = names.length ? new RegExp(`(?<![\\w'])(${names.join("|")})(?![\\w'])`, "g") : null;
+  }
+  return LOGRX;
+}
+function logLine(g, m) {
+  const rx = logNames(g); if (!rx) return esc(m);
+  let out = "", i = 0;
+  for (const k of m.matchAll(rx)) { out += esc(m.slice(i, k.index)) + `<span class="lcard" role="button" tabindex="0" data-logcard="${esc(LOGIDS.get(k[1]))}" data-hover="${esc(LOGIDS.get(k[1]))}">${esc(k[1])}</span>`; i = k.index + k[1].length; }
+  return out + esc(m.slice(i));
+}
+function showLogCard(id) {
+  PREVIEW = id; PREVIEW_U = null;
+  // If the Card details panel was hidden with the Details button, bring it back so the card can be seen.
+  if (inspHidden() && $(".sim-bar .insptog") && getComputedStyle($(".sim-bar .insptog")).display !== "none") { SET.inspOff = false; saveSet(); render(); return; }
+  const pv = $(".sim-insp"); if (pv) pv.innerHTML = inspHtml();
+}
+
 function inspHtml() {
   const pid = PREVIEW;
   if (!pid) return `<div class="ins-empty"><b>Card details</b><span>Tap any card to see its picture, cost, Inspiration and text here.</span></div>`;
@@ -1567,7 +1649,7 @@ function inspHtml() {
   return `<div class="ins-card"><button class="ins-img ${isLand(pid) ? "land" : ""}" data-do="zoom" aria-label="Show ${esc(c.name)} larger">${img}</button>
     <div class="ins-head"><h3>${esc(c.name)}</h3><div class="meta">${esc(typeLabel(c.type))} · ${esc(key(pid))}</div>
       <div class="stats">${stat("Cost", cost, costNote, "cost")}${stat("Inspiration", insp, inspNote, "pow")}</div></div></div>
-    ${(c.kw || []).length ? `<div class="meta kwl">${esc(c.kw.join(" · "))}</div>` : ""}
+    ${traits(c).length ? `<div class="meta kwl">${esc(traits(c).join(" · "))}</div>` : ""}
     <div class="tx">${t ? esc(t).replace(/\[([^\]]+)\]/g, '<span class="kw">[$1]</span>') : '<span style="opacity:.6">No effect text.</span>'}</div>${autoNote}`;
 }
 /* Right panel: what to do now. The turn prompt with its one big button, then actions for the selected card, then the log. */
@@ -1576,7 +1658,7 @@ function railHtml() {
   const parts = [`<div class="box ${g.ex && g.ex.cur ? "exbox" : ""}">${promptHtml(me)}</div>`];
   const sa = selActions();
   if (sa) parts.push(`<div class="box selbox"><h4>${esc(CN(locate(g, SEL).card.id).name)}</h4>${sa}</div>`);
-  parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${esc(l.m)}</div>`).join("")}</div></details>`);
+  parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(g, l.m)}</div>`).join("")}</div></details>`);
   return parts.join("");
 }
 function openMenu() {
@@ -1592,7 +1674,7 @@ function openMenu() {
     const x = e.target.closest("[data-menu]"); if (!x) return;
     const k = x.dataset.menu; closeLayer();
     if (k === "flip" || k === "settings") onDo(k);
-    else if (k === "tutorial") { if (G && !G.tut && !NET && G.winner == null) lsSet("hdl-sim-game", G); startTutorial(null, true); }
+    else if (k === "tutorial") startTutorial(null, true);
     else onTool(k);
   });
 }
@@ -1682,7 +1764,8 @@ function contactHtml() {
   const can = boostable(g, bs), last = bs === o || g.p[o].empty || !boostable(g, o);
   const label = last ? "Resolve Contact" : b.flips[bs] ? "Done boosting" : "No boost";
   const help = can ? `Inspo Boost: click a highlighted face-up Scene to flip it (only Scenes that can boost ${esc(CN((bs === a ? A : O).c.id).name)}). Each boost applies right away.${bs === a && !last ? ` ${esc(nameOf(o))} boosts after you, and you can't add more once they start.` : ""}` : `You have no Inspo Boost that can boost ${esc(CN((bs === a ? A : O).c.id).name)}.`;
-  return head + note + `<p style="margin:0 0 8px;font-size:12px">${help}</p><button class="sbtn go bigbtn" data-do="contact">${label}</button>`;
+  const undo = canUndoBoost(g, bs) ? `<button class="sbtn undoboost" data-do="undoboost" title="Take back your last Inspo Boost (only until you hand over)">↶ Undo last boost</button>` : "";
+  return head + note + `<p style="margin:0 0 8px;font-size:12px">${help}</p><button class="sbtn go bigbtn" data-do="contact">${label}</button>${undo}`;
 }
 function selActions() {
   if (!SEL || !G) return "";
@@ -1735,13 +1818,18 @@ function boardHtml() {
     : rv.kind === "removed" ? `${esc(nameOf(rv.seat))}'s Stage ${STAGES[rv.stage || 0]} Plan was Removed`
     : rv.kind === "hand" ? `${esc(nameOf(rv.seat))} revealed a card from their hand`
     : rv.kind === "top" ? `${esc(nameOf(rv.seat))} revealed the top card` : `${esc(nameOf(rv.seat))} played`;
-  const reveal = rv && Date.now() - rv.ts < REVEAL_MS ? `<div class="reveal" role="status"><div class="sc" style="--cw:110px">${art(rv.id)}</div><div><b>${rvHead}</b><div style="font-family:var(--f-display);font-size:18px">${esc(CN(rv.id).name)}</div><p>${esc(txt(CN(rv.id)))}</p></div></div>` : "";
+  // The card's picture already shows its name and text, so the popup only adds what happened. It pops in once (not
+  // again on every redraw while it's up), and the × closes it early.
+  const rvOn = rvLeft(rv) > 0, rvFresh = rvOn && rv.ts !== RV_SEEN;
+  if (rvOn) RV_SEEN = rv.ts;
+  const reveal = rvOn ? `<div class="reveal ${rvFresh ? "fresh" : ""}" role="status"><button class="rv-x" data-do="closereveal" aria-label="Close" title="Close">×</button><div class="sc" data-hover="${esc(rv.id)}">${art(rv.id)}</div><div><b>${rvHead}</b>${CN(rv.id).img ? "" : `<div style="font-family:var(--f-display);font-size:18px">${esc(CN(rv.id).name)}</div><p>${esc(txt(CN(rv.id)))}</p>`}</div></div>` : "";
   const roomInfo = NET ? ` · Room <b class="mono">${esc(NET.code)}</b>` : g.goldfish ? " · Practice" : " · Solo";
   const link = NET && NET.p2p ? (NET.seat === 1 ? (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<button class="sbtn sm go" data-do="reconnect">Reconnect</button>`) : (NET.p2p.conn ? `<span class="netchip ok">Connected</span>` : `<span class="netchip warn">Opponent offline</span>`)) : "";
   TT = tapTargets();
-  return `<div class="sim-full ${SET.inspOff ? "insp-off" : ""}" style="--scale:${SET.size}">
+  const inspOff = inspHidden();
+  return `<div class="sim-full ${inspOff ? "insp-off" : ""}" style="--scale:${SET.size}">
     <div class="sim-bar"><button class="sbtn sm" data-do="leave" aria-label="Leave the table">← Leave</button><span class="who">${esc(nameOf(me))} vs ${esc(nameOf(opp))}${roomInfo}</span>${link}<span class="sp"></span>
-      <button class="sbtn sm insptog" data-do="insp" aria-pressed="${!SET.inspOff}" title="Show or hide the Card details panel">${SET.inspOff ? "▸ Details" : "◂ Details"}</button>
+      <button class="sbtn sm insptog" data-do="insp" aria-pressed="${!inspOff}" title="Show or hide the Card details panel">${inspOff ? "▸ Details" : "◂ Details"}</button>
       ${!NET && !g.tut ? `<button class="sbtn sm" data-do="undo" ${HIST.length ? "" : "disabled"} aria-label="Undo">↶ Undo</button>` : ""}<button class="sbtn sm" data-do="menu" aria-haspopup="dialog">☰ Menu</button></div>
     <aside class="sim-insp" aria-label="Card details">${inspHtml()}</aside>
     <div class="sim-board" style="${bgCss("board", SET.board)}">
@@ -1754,7 +1842,7 @@ function boardHtml() {
       ${decideHtml()}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
-    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? g.p[me].hand.map(c => cardHtml(c, me, {face: false})).join("") : g.p[me].hand.map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
+    <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
         return cardHtml(c, me, {drag: true, cls: (g.phase === "discard" && g.active === me ? "drop-ok" : "") + (why ? " cant" : ""), title: why || ""}); }).join("")}</div>
     <aside class="sim-side">${railHtml()}</aside>
     ${g.tut && TUT ? tutHtml() : ""}
@@ -1780,9 +1868,67 @@ function render() {
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) el.animate([{translate: `${dx}px ${dy}px`}, {translate: "0 0"}], {duration: 260, easing: "cubic-bezier(.2,.8,.2,1)"});
     });
   }
+  fitBoard();
   if (decideAnim(G)) { clearTimeout(render.dt); render.dt = setTimeout(render, DECIDE_MS + 100 - (Date.now() - G.decide.ts)); }
-  if (G.reveal && Date.now() - G.reveal.ts < REVEAL_MS) { clearTimeout(render.rt); render.rt = setTimeout(render, REVEAL_MS + 100 - (Date.now() - G.reveal.ts)); }
+  if (rvLeft(G.reveal) > 0) { clearTimeout(render.rt); render.rt = setTimeout(render, rvLeft(G.reveal) + 100); }
 }
+
+/* Size the cards to the screen. The CSS gives a first guess from the window size; this measures what the board really
+   needs at that size and rescales every card (through --scale) until both players' sides exactly fill the space
+   between the top bar and the hand, whatever the phone or window. Phones and small windows grow or shrink to fill;
+   big desktop windows only shrink when something wouldn't fit, and otherwise keep the Card size setting. */
+let FIT = 1;
+// Card details panel: hidden by default on small landscape phones (it would leave the board too narrow), until the
+// player opens or closes it themselves with the Details button.
+const NARROW = matchMedia("(max-height: 560px) and (max-width: 719px)");
+const inspHidden = () => SET.inspOff !== undefined ? SET.inspOff : NARROW.matches;
+NARROW.addEventListener("change", () => { if (SET.inspOff === undefined && G && SHOWN) render(); });
+const FIT_FILL = matchMedia("(pointer: coarse), (max-height: 560px), (max-width: 760px)");
+function fitNeed(full) {
+  const b = full.querySelector(".sim-board"); if (!b) return null;
+  const parts = [...b.children].filter(e => e.matches(".side, .midline"));
+  const availH = b.clientHeight, availW = b.clientWidth;
+  if (!parts.length || !availH || !availW) return null;
+  // Width: the normal layout already squeezes labels and gaps, so only real overflow counts (a few pixels are badges
+  // that stick out on purpose; the Story row's grid column always grows to fit it).
+  let rW = Infinity;
+  // Measured from the children's edges, since the rival's rows run right to left and spill off the left side, which
+  // scrollWidth doesn't count.
+  for (const e of b.querySelectorAll(":scope > .side, :scope > .side > .srow.adv, :scope > .side > .srow.mid")) {
+    let lo = Infinity, hi = -Infinity;
+    for (const k of e.children) { const r = k.getBoundingClientRect(); if (r.width) { lo = Math.min(lo, r.left); hi = Math.max(hi, r.right); } }
+    const cs = getComputedStyle(e), need = Math.max(e.scrollWidth, hi - lo + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+    if (need > e.clientWidth + 6) rW = Math.min(rW, e.clientWidth / need);
+  }
+  // Height: each part at its natural height.
+  b.classList.add("fit-measure");
+  const needH = parts.reduce((a, e) => a + e.offsetHeight, 0);
+  b.classList.remove("fit-measure");
+  return Math.min(availH / needH, rW);
+}
+function fitBoard() {
+  const full = $(".sim-full"); if (!full) return;
+  const fill = FIT_FILL.matches, want = fill ? Math.min(1, SET.size) : SET.size;
+  let f = FIT;
+  for (let i = 0; i < 8; i++) {
+    full.style.setProperty("--scale", f.toFixed(3));
+    const r = fitNeed(full); if (!r) return;
+    if (r >= 1 && r < 1.02) break;
+    f = Math.min(3, Math.max(0.4, f * Math.min(r > 1 ? r : r * 0.995, 1.6)));
+  }
+  full.style.setProperty("--scale", f.toFixed(3));
+  if (fitNeed(full) < 1) f *= 0.96;  // didn't settle: stay safely inside rather than clip a card
+  FIT = f;
+  full.style.setProperty("--scale", (fill ? f * want : Math.min(want, f)).toFixed(3));
+}
+let fitT = 0, fitT2 = 0;
+// Fit again once things settle: a big jump (a phone turning sideways) can switch layouts mid-measure.
+const refit = () => { clearTimeout(fitT); clearTimeout(fitT2); fitT = setTimeout(fitBoard, 80); fitT2 = setTimeout(fitBoard, 600); };
+addEventListener("resize", refit);
+addEventListener("orientationchange", refit);
+if (window.visualViewport) visualViewport.addEventListener("resize", refit);
+if (window.ResizeObserver) new ResizeObserver(refit).observe(document.documentElement);  // catches every size change
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);  // label heights change once fonts arrive
 
 /* ================= Lobby ================= */
 function deckOptions() {
@@ -1791,9 +1937,15 @@ function deckOptions() {
   const n = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
   if (B && (B.mc || n(B.main))) out.push({id: "builder", label: `Open in builder: ${B.name} (${n(B.main)}/${n(B.scene)}/${n(B.story)})`, deck: () => H.getDeck()});
   for (const d of (H.S.decks || [])) out.push({id: "saved:" + d.id, label: `My deck: ${d.name} (${n(d.main)}/${n(d.scene)}/${n(d.story)})`, deck: () => d});
-  for (const a of H.ARCHES.filter(x => x.kind === "Main Character")) out.push({id: "cons:" + a.id, label: `Consensus ${a.label}`, deck: () => H.consensusFor(a.id)});
-  for (const d of H.DECKS.filter(x => x.src === "dreamtcg" && x.legal).slice(0, 40)) out.push({id: "td:" + d.id, label: `Tournament: ${d.name || d.arch} (${d.arch}${d.rank ? ", #" + d.rank : ""})`, deck: () => ({name: d.name || d.arch, mc: d.mcKey, main: Object.fromEntries(d.mainM), scene: Object.fromEntries(d.sceneM), story: Object.fromEntries(d.storyM)})});
+  // Ready to play straight away: the official starter decks only (one per Main Character, not the "upgraded" fan lists).
+  for (const d of starterDecks()) out.push({id: "sd:" + d.mcKey, label: `Starter deck: ${d.name.replace(/\s*Starter Deck.*$/i, "")}`,
+    deck: () => ({name: d.name.replace(/\s*-\s*Official$/i, ""), mc: d.mcKey, main: Object.fromEntries(d.mainM), scene: Object.fromEntries(d.sceneM), story: Object.fromEntries(d.storyM)})});
   return out;
+}
+function starterDecks() {
+  const by = new Map();
+  for (const d of H.DECKS) if (d.legal && /Starter Deck - Official$/i.test(d.name || "") && !/upgrad/i.test(d.name) && !by.has(d.mcKey)) by.set(d.mcKey, d);
+  return [...by.values()].sort((x, y) => x.mcKey.localeCompare(y.mcKey));
 }
 function deckCheck(d) {
   if (!d) return "Pick a deck.";
@@ -1826,7 +1978,6 @@ function firstOpts(fv, bo) {
 function lobbyHtml() {
   const opts = deckOptions();
   const sel = (id, v) => `<select id="${id}">${opts.map(o => `<option value="${esc(o.id)}" ${o.id === v ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
-  const saved = lsGet("hdl-sim-game", null);
   const name = SET.name || (H.S.me ? H.S.me.username : "");
   if (LOBBY.view === "wait" && NET) {
     const s0 = NET.seats && NET.seats[0], s1 = NET.seats && NET.seats[1];
@@ -1834,11 +1985,10 @@ function lobbyHtml() {
     return `<div class="head"><div><h1>Online table</h1><p>${NET.seat === 0 ? "Send this room code to your friend. They open Play on the MLPTCG site or app, enter it under <b>Join with a code</b>, and press Join. Keep this page open while you play." : "Connected. The host starts the game."}</p></div></div>
       <div class="lobby"><div class="pane"><div class="code">${esc(NET.code)}</div><p style="margin-top:8px">${status}</p>
       ${NET.seat === 0 ? `<div class="form" style="margin-top:10px"><label>Who goes first${firstSel("l-nfirst", LOBBY.first, true)}</label><label>Match${boSel("l-nbo", LOBBY.bo)}</label></div>` : ""}
-      ${NET.seat === 0 ? `<div class="btnrow"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
+      ${NET.seat === 0 ? `<div class="btnrow go-row"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
   }
   return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Contact Phase, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
       <div class="btnrow"><button class="btn" id="l-tutorial">How to use the simulator</button><button class="btn" id="l-settings">Table &amp; sleeves</button></div></div>
-    ${saved && saved.winner == null ? `<div class="banner" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>You have an unfinished solo game (turn ${saved.turn}).</span><button class="btn small primary" id="l-resume">Resume</button></div>` : ""}
     <div class="lobby">
       <div class="pane"><h2>Solo</h2><p>Practice against an empty board, or play both sides yourself.</p>
         <div class="form"><label>Your deck${sel("l-deck", LOBBY.deck)}</label>
@@ -1875,7 +2025,6 @@ function bindLobby() {
   on("l-ndeck", "change", e => LOBBY.ndeck = e.target.value);
   segBind($("#l-pay"), v => { SET.autoPay = v === "auto"; saveSet(); });
   on("l-anim", "change", e => { SET.anim = e.target.checked; saveSet(); });
-  on("l-resume", "click", () => { G = lsGet("hdl-sim-game", null); HIST = []; render(); });
   on("l-solo", "click", () => {
     const o1 = opt($("#l-deck").value), d1 = o1 && o1.deck(); const err = deckCheck(d1); if (err) { $("#l-err").textContent = err; return; }
     const both = $("#l-mode").value === "both"; let d2 = null;
@@ -2146,7 +2295,8 @@ function onDo(a) {
   if (a === "tutend") { finishTutorial(); return; }
   if (a === "flip") { VIEW = other(viewSeat()); SET.follow = false; saveSet(); render(); return; }
   if (a === "showhand") { SEEN = viewSeat(); SEL = null; PREVIEW = null; PREVIEW_U = null; render(); return; }
-  if (a === "insp") { SET.inspOff = !SET.inspOff; saveSet(); render(); return; }
+  if (a === "closereveal") { if (G.reveal) RV_DONE.add(G.reveal.ts); render(); return; }
+  if (a === "insp") { SET.inspOff = !inspHidden(); saveSet(); render(); return; }
   if (a === "rematch") {
     if (NET && NET.p2p) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; G = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); NET.version++; SEL = null; p2pBroadcast(); render(); return; }
     if (NET) { if (NET.seat !== 0) { toast("The host starts the rematch."); return; } const s = NET.seats; const ng = setupGame([s[0].deck, s[1].deck], [s[0].name, s[1].name], {...nextGameOpts(G), sleeves: G.p.map(p => p.sleeve)}); net("PUT", "/rooms/" + NET.code, {token: NET.token, base: NET.version, state: ng}).then(r => { if (r.status === 200) { G = ng; NET.version = r.json.version; render(); } }); return; }
@@ -2158,6 +2308,7 @@ function onDo(a) {
     mull: gg => mulligan(gg, gg.p[gg.first].mull == null ? gg.first : other(gg.first), true),
     toexchange: gg => startExchange(gg),
     contact: gg => boostDone(gg),
+    undoboost: gg => { const st = boostSeat(gg); return st == null || !canAct(st) ? "There's no boost to undo." : undoBoost(gg, st); },
     advance: gg => { const e = advanceStory(gg, gg.active); if (e) return e; gg.ex.after = true; },
     disrupt: gg => {
       const a = gg.active, A = gg.p[a].adv[colFor(gg, a, gg.ex.cur.i)];
@@ -2176,7 +2327,7 @@ function onDo(a) {
 }
 let confirmLeave = false;
 function confirmLeaveModal() {
-  openModal(`<h2 style="font-size:18px">Leave the table?</h2><p class="muted">${NET ? "You'll leave the online room." : "Your solo game is saved; resume it from Play."}</p><div class="btnrow"><button class="btn" data-close>Stay</button><button class="btn primary" id="m-leave">Leave</button></div>`);
+  openModal(`<h2 style="font-size:18px">Leave the table?</h2><p class="muted">${NET ? "You'll leave the online room." : "This game will end. It isn't saved."}</p><div class="btnrow"><button class="btn" data-close>Stay</button><button class="btn primary" id="m-leave">Leave</button></div>`);
   $("#m-leave").onclick = () => { closeLayer(); leave(); };
 }
 function rebuildDeck(P) {
@@ -2188,6 +2339,33 @@ function rebuildDeck(P) {
   return d;
 }
 
+/* Your own hand order: drag a card sideways within the hand to rearrange it. Kept on this device only, as a display
+   order (the game's hand list is untouched, so it costs no Undo step and nothing is sent to the rival). New cards go
+   on the right. */
+const HAND_ORD = new Map(); let handN = 0;
+function handView(P) {
+  for (const c of P.hand) if (!HAND_ORD.has(c.u)) HAND_ORD.set(c.u, ++handN);
+  return P.hand.slice().sort((a, b) => HAND_ORD.get(a.u) - HAND_ORD.get(b.u));
+}
+// Where a card dropped at x would go among the other cards (centres measured when the drag began, so the gap that
+// opens under the pointer doesn't move the target).
+function handSlot(d, x) { let i = 0; for (const c of d.hcs || []) if (x > c.x) i++; return i; }
+function clearHandGap(d) { if (d) d.gap = undefined; $$(".sim-hand .sc.gap-l, .sim-hand .sc.gap-r").forEach(k => k.classList.remove("gap-l", "gap-r")); }
+function showHandGap(d, x) {
+  const i = d.hcs && d.hcs.length ? handSlot(d, x) : -1;
+  if (i === d.gap) return;
+  clearHandGap(d); d.gap = i;
+  if (i < 0) return;
+  if (i < d.hcs.length) d.hcs[i].el.classList.add("gap-l"); else d.hcs[d.hcs.length - 1].el.classList.add("gap-r");
+}
+function reorderHand(d, x) {
+  const P = G && G.p[viewSeat()]; if (!P || !P.hand.some(c => c.u === d.u)) return;
+  const order = handView(P).map(c => c.u).filter(u => u !== d.u);
+  order.splice(handSlot(d, x), 0, d.u);
+  for (const u of order) HAND_ORD.set(u, ++handN);
+  render();
+}
+
 /* Pointer-based drag and drop (mouse, pen and touch) */
 let drag = null;
 document.addEventListener("pointerdown", e => {
@@ -2195,7 +2373,7 @@ document.addEventListener("pointerdown", e => {
   const el = e.target.closest("#sim-root [data-drag]"); if (!el || e.button > 0) return;
   drag = {el, u: el.dataset.u, x: e.clientX, y: e.clientY, started: false, id: e.pointerId, touch: e.pointerType === "touch", inHand: !!el.closest(".sim-hand")};
 });
-function endDrag() { if (!drag) return; if (drag.ghost) drag.ghost.remove(); drag.el.classList.remove("dragging"); $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover")); drag = null; }
+function endDrag() { if (!drag) return; clearHandGap(drag); if (drag.ghost) drag.ghost.remove(); drag.el.classList.remove("dragging"); $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover")); drag = null; }
 document.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.id) endDrag(); });
 document.addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.id) return;
@@ -2208,11 +2386,13 @@ document.addEventListener("pointermove", e => {
     const r = drag.el.getBoundingClientRect();
     const gh = drag.el.cloneNode(true); gh.classList.add("ghost"); gh.classList.remove("tap", "sel"); gh.style.width = r.width + "px"; gh.style.height = r.height + "px";
     document.body.appendChild(gh); drag.ghost = gh; drag.ox = e.clientX - r.left; drag.oy = e.clientY - r.top; drag.el.classList.add("dragging");
+    if (drag.inHand) drag.hcs = $$(".sim-hand .sc[data-u]").filter(k => k !== drag.el).map(k => { const q = k.getBoundingClientRect(); return {el: k, x: q.left + q.width / 2}; });
   }
   drag.ghost.style.left = (e.clientX - drag.ox) + "px"; drag.ghost.style.top = (e.clientY - drag.oy) + "px";
   const t = document.elementFromPoint(e.clientX, e.clientY); const dz = t && t.closest("[data-drop]");
   $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover"));
   if (dz && !dz.classList.contains("drop-ok")) dz.classList.add("drop-ok", "hover");
+  if (drag.inHand) { if (dz && dz.classList.contains("sim-hand")) showHandGap(drag, e.clientX); else clearHandGap(drag); }
   e.preventDefault();
 }, {passive: false});
 document.addEventListener("pointerup", e => {
@@ -2222,7 +2402,9 @@ document.addEventListener("pointerup", e => {
     d.ghost.remove(); d.el.classList.remove("dragging");
     $$(".drop-ok.hover").forEach(x => x.classList.remove("drop-ok", "hover"));
     const t = document.elementFromPoint(e.clientX, e.clientY); const dz = t && t.closest("[data-drop]");
-    if (dz) { if (SEL === d.u) SEL = null; onDrop(d.u, dz.dataset.drop); }
+    clearHandGap(d);
+    if (dz && d.inHand && dz.classList.contains("sim-hand")) reorderHand(d, e.clientX);
+    else if (dz) { if (SEL === d.u) SEL = null; onDrop(d.u, dz.dataset.drop); }
     suppressClick = true; setTimeout(() => suppressClick = false, 50);
   }
 });
@@ -2231,6 +2413,7 @@ document.addEventListener("click", e => {
   if (!SHOWN || !G || suppressClick) return;
   const r = root(); if (!r || !r.contains(e.target)) return;
   const dob = e.target.closest("[data-do]"); if (dob) { onDo(dob.dataset.do); return; }
+  const lc = e.target.closest("[data-logcard]"); if (lc) { showLogCard(lc.dataset.logcard); return; }
   const sb = e.target.closest("[data-sel]"); if (sb) { onSel(sb.dataset.sel); return; }
   const tb = e.target.closest("[data-tool]"); if (tb) { onTool(tb.dataset.tool); return; }
   const ab = e.target.closest("[data-abil]");
@@ -2276,6 +2459,8 @@ document.addEventListener("toggle", e => {
 }, true);
 document.addEventListener("keydown", e => {
   if (!SHOWN || !G || e.target.closest("input,textarea,select")) return;
+  if (e.key === "Enter" && e.target.closest("[data-logcard]")) { showLogCard(e.target.closest("[data-logcard]").dataset.logcard); return; }
+  if (e.key === "Escape" && rvLeft(G.reveal) > 0 && $(".reveal")) { RV_DONE.add(G.reveal.ts); render(); return; }
   if (e.key === "Escape" && SEL) { SEL = null; render(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !NET && HIST.length) { e.preventDefault(); G = JSON.parse(HIST.pop()); afterChange(); }
 });

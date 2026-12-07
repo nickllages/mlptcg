@@ -2,7 +2,7 @@
 :root{
   --bg:#FAF7FB; --surface:#FFFFFF; --sunk:#F3EDF6; --ink:#241A2E; --muted:#6E6378; --line:#E6DDEB;
   --accent:#B8306F; --accent-soft:#F8E3EE; --accent-ink:#FFFFFF;
-  --harmony:#16807F; --harmony-soft:#DDF1F0; --gold:#A8742A; --gold-soft:#F6EBD9;
+  --harmony:#137473; --harmony-soft:#DDF1F0; --gold:#A8742A; --gold-soft:#F6EBD9;
   --ok:#2D7D46; --warn:#A86A12; --bad:#B42335;
   --shadow:0 1px 2px rgba(36,26,46,.06),0 6px 20px rgba(36,26,46,.08);
   --f-display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
@@ -23,6 +23,8 @@
   --ok:#5CC57D; --warn:#E3A848; --bad:#FF6B7D;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35); color-scheme:dark}
 *{box-sizing:border-box}
+:root{accent-color:var(--accent)}
+::placeholder{color:var(--muted);opacity:.8}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;margin:0}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface)}
 h1,h2,h3{font-family:var(--f-display);line-height:1.15;text-wrap:balance;margin:0}
@@ -37,7 +39,7 @@ a{color:var(--accent)}
 .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line)}
 .top .wrap{display:flex;align-items:center;gap:20px;min-height:58px;flex-wrap:wrap;padding-block:6px}
 .brand{display:flex;align-items:baseline;gap:8px;font-family:var(--f-display);font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap}
-.brand .mark{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;align-self:center;transform:rotate(-6deg)}
+.brand .mark{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;align-self:center;transform:rotate(-6deg);box-shadow:3px 3px 0 var(--harmony)}
 /* Main menu: five items, three of them open a small dropdown (hover with a mouse, tap on touch screens) */
 .menu{display:flex;gap:2px;flex:1;min-width:0;align-items:center}
 .mi{position:relative}
@@ -79,7 +81,7 @@ main.wrap{padding-block:22px 64px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
 .field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);font-weight:700;letter-spacing:.03em;text-transform:uppercase}
 .field select,.field input{text-transform:none;letter-spacing:0;font-weight:400}
-input[type=search],input[type=text],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;color:var(--ink);min-width:0}
+input[type=search],input[type=text],input:not([type]),input[type=number],input[type=email],input[type=password],input[type=url],input[type=tel],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;color:var(--ink);min-width:0}
 input[type=search]{min-width:min(260px,100%)}
 textarea{width:100%;min-height:180px;font-family:var(--f-mono);font-size:12px}
 .seg{display:inline-flex;background:var(--sunk);border-radius:9px;padding:3px;gap:2px;flex-wrap:wrap}
@@ -380,3 +382,49 @@ tbody tr:hover{background:var(--sunk)}
 .dl-manual{margin-top:10px;font-size:14px}
 .dl-manual summary{cursor:pointer;color:var(--accent)}
 .dl-card .dl-btn{margin:4px 0 6px}
+
+/* ---------- Colour palettes (Settings → Colour palette). Each pony recolours the accent, the second colour and the
+   background tint, in light and dark mode. Set by data-palette on <html>. ---------- */
+:root[data-palette="twilight"]{--accent:#7B3FB0;--accent-soft:#EFE5F8;--accent-ink:#FFFFFF;--harmony:#BA2C6F;--harmony-soft:#F8E1EC;--bg:#F9F6FC;--sunk:#EFE8F6;--line:#E3D9EE}
+@media (prefers-color-scheme: dark){:root[data-palette="twilight"]:not([data-theme="light"]){--accent:#B98AF0;--accent-soft:#2D2240;--accent-ink:#140C1A;--harmony:#F07AB6;--harmony-soft:#3A1D2D;--bg:#130F1A;--surface:#1C1626;--sunk:#251D31;--line:#352A45}}
+:root[data-palette="twilight"][data-theme="dark"]{--accent:#B98AF0;--accent-soft:#2D2240;--accent-ink:#140C1A;--harmony:#F07AB6;--harmony-soft:#3A1D2D;--bg:#130F1A;--surface:#1C1626;--sunk:#251D31;--line:#352A45}
+:root[data-palette="applejack"]{--accent:#A95012;--accent-soft:#FBE9DA;--accent-ink:#FFFFFF;--harmony:#357832;--harmony-soft:#E2F1DF;--bg:#FCF8F2;--sunk:#F5EDE1;--line:#EBDFCE}
+@media (prefers-color-scheme: dark){:root[data-palette="applejack"]:not([data-theme="light"]){--accent:#F59A52;--accent-soft:#3A2616;--accent-ink:#140C1A;--harmony:#74C76A;--harmony-soft:#17301A;--bg:#15110C;--surface:#1E1913;--sunk:#28201A;--line:#3A2E24}}
+:root[data-palette="applejack"][data-theme="dark"]{--accent:#F59A52;--accent-soft:#3A2616;--accent-ink:#140C1A;--harmony:#74C76A;--harmony-soft:#17301A;--bg:#15110C;--surface:#1E1913;--sunk:#28201A;--line:#3A2E24}
+:root[data-palette="fluttershy"]{--accent:#A84072;--accent-soft:#F8E2EC;--accent-ink:#FFFFFF;--harmony:#7B6608;--harmony-soft:#F5EDCB;--bg:#FFFBF0;--sunk:#F8F0DD;--line:#EDE2C8}
+@media (prefers-color-scheme: dark){:root[data-palette="fluttershy"]:not([data-theme="light"]){--accent:#F49AC4;--accent-soft:#3B2030;--accent-ink:#140C1A;--harmony:#EBD15F;--harmony-soft:#332C12;--bg:#16130D;--surface:#1F1B13;--sunk:#29231A;--line:#3B3324}}
+:root[data-palette="fluttershy"][data-theme="dark"]{--accent:#F49AC4;--accent-soft:#3B2030;--accent-ink:#140C1A;--harmony:#EBD15F;--harmony-soft:#332C12;--bg:#16130D;--surface:#1F1B13;--sunk:#29231A;--line:#3B3324}
+:root[data-palette="pinkie"]{--accent:#B92F75;--accent-soft:#FBE2EF;--accent-ink:#FFFFFF;--harmony:#176E98;--harmony-soft:#DDEFF8;--bg:#FDF6FA;--sunk:#F7E9F1;--line:#EEDAE6}
+@media (prefers-color-scheme: dark){:root[data-palette="pinkie"]:not([data-theme="light"]){--accent:#FF7EC0;--accent-soft:#3E1D30;--accent-ink:#140C1A;--harmony:#6CCCF0;--harmony-soft:#16303B;--bg:#180F15;--surface:#22161E;--sunk:#2C1C27;--line:#41283A}}
+:root[data-palette="pinkie"][data-theme="dark"]{--accent:#FF7EC0;--accent-soft:#3E1D30;--accent-ink:#140C1A;--harmony:#6CCCF0;--harmony-soft:#16303B;--bg:#180F15;--surface:#22161E;--sunk:#2C1C27;--line:#41283A}
+:root[data-palette="rarity"]{--accent:#4B4FB5;--accent-soft:#E6E7F8;--accent-ink:#FFFFFF;--harmony:#226E95;--harmony-soft:#DCEFF8;--bg:#F8F8FC;--sunk:#EEEEF6;--line:#E0E0EE}
+@media (prefers-color-scheme: dark){:root[data-palette="rarity"]:not([data-theme="light"]){--accent:#9EA2F5;--accent-soft:#22244A;--accent-ink:#140C1A;--harmony:#6FC8EE;--harmony-soft:#15303D;--bg:#111220;--surface:#191A2B;--sunk:#212338;--line:#30324D}}
+:root[data-palette="rarity"][data-theme="dark"]{--accent:#9EA2F5;--accent-soft:#22244A;--accent-ink:#140C1A;--harmony:#6FC8EE;--harmony-soft:#15303D;--bg:#111220;--surface:#191A2B;--sunk:#212338;--line:#30324D}
+:root[data-palette="rainbow"]{--accent:#176BAE;--accent-soft:#DFEFFA;--accent-ink:#FFFFFF;--harmony:#BE3323;--harmony-soft:#FBE3DF;--bg:#F5FAFE;--sunk:#E8F2FA;--line:#D8E7F3}
+@media (prefers-color-scheme: dark){:root[data-palette="rainbow"]:not([data-theme="light"]){--accent:#6CC0F5;--accent-soft:#152C3D;--accent-ink:#140C1A;--harmony:#FF7A6B;--harmony-soft:#3B1C18;--bg:#0E141B;--surface:#151D26;--sunk:#1C2632;--line:#283646}}
+:root[data-palette="rainbow"][data-theme="dark"]{--accent:#6CC0F5;--accent-soft:#152C3D;--accent-ink:#140C1A;--harmony:#FF7A6B;--harmony-soft:#3B1C18;--bg:#0E141B;--surface:#151D26;--sunk:#1C2632;--line:#283646}
+:root[data-palette="spike"]{--accent:#6A3BAA;--accent-soft:#ECE3F7;--accent-ink:#FFFFFF;--harmony:#2A762F;--harmony-soft:#DFF1DE;--bg:#F8F6FC;--sunk:#EEE9F6;--line:#E0D8EE}
+@media (prefers-color-scheme: dark){:root[data-palette="spike"]:not([data-theme="light"]){--accent:#B48CF2;--accent-soft:#2A2140;--accent-ink:#140C1A;--harmony:#85E07A;--harmony-soft:#18321A;--bg:#12101A;--surface:#1A1725;--sunk:#221E30;--line:#322B45}}
+:root[data-palette="spike"][data-theme="dark"]{--accent:#B48CF2;--accent-soft:#2A2140;--accent-ink:#140C1A;--harmony:#85E07A;--harmony-soft:#18321A;--bg:#12101A;--surface:#1A1725;--sunk:#221E30;--line:#322B45}
+
+/* Settings page */
+.setbtn{text-decoration:none;display:inline-grid;place-items:center;width:32px;padding:0;box-sizing:border-box;vertical-align:middle}
+.setbtn svg{display:block}
+.setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:24px}
+.setpane{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow)}
+.setpane h2{font-size:18px;margin-bottom:8px}
+.setpane p{margin:0 0 10px}
+.palettes{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.pal{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer}
+.pal:hover{border-color:var(--accent)}
+.pal[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset;background:var(--accent-soft)}
+.pal .sw{flex:0 0 auto;width:34px;height:34px;border-radius:50%;box-shadow:0 0 0 2px var(--surface),0 0 0 3px var(--line);background:linear-gradient(135deg,var(--sa) 0 55%,var(--sh) 55% 100%)}
+/* in dark mode the swatches show the dark-mode colours */
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .pal .sw{background:linear-gradient(135deg,var(--sad) 0 55%,var(--shd) 55% 100%)}}
+:root[data-theme="dark"] .pal .sw{background:linear-gradient(135deg,var(--sad) 0 55%,var(--shd) 55% 100%)}
+.pal .pn{display:flex;flex-direction:column;min-width:0}
+.pal .pn b{font-size:14px}
+.pal .pn small{font-size:12px;color:var(--muted)}
+/* The palette's second colour: Harmony costs and the assistant's status tag */
+.hcost,.row .nm .hcost{color:var(--harmony);font-weight:700}
+.cw-tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--harmony-soft);color:var(--harmony)}

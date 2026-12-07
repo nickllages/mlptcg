@@ -5,17 +5,25 @@ collections, and the deckbuilding assistant. Standard library only.
 
     python server/app.py            # http://localhost:8765
 """
-import hashlib
-import hmac
-import json
 import os
-import re
-import secrets
-import socket
-import sqlite3
 import sys
-import threading
 import time
+
+if sys.stdout is None or sys.stderr is None:  # started hidden (pythonw): everything, start-up errors included, goes to server.log
+    _log = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server.log"), "a",
+                encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = _log
+    print("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " ---")
+
+import hashlib  # noqa: E402
+import hmac  # noqa: E402
+import json  # noqa: E402
+import re  # noqa: E402
+import secrets  # noqa: E402
+import socket  # noqa: E402
+import sqlite3  # noqa: E402
+import threading  # noqa: E402
+import urllib.request  # noqa: E402
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -45,15 +53,42 @@ def load_config():
     cfg = {"host": "0.0.0.0", "port": 8765, "invite_code": secrets.token_urlsafe(6),
            "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": True}
     if os.path.exists(CONFIG_PATH):
-        with open(CONFIG_PATH, encoding="utf-8-sig") as f:  # tolerate a BOM (e.g. saved by Notepad)
-            cfg.update(json.load(f))
+        try:
+            with open(CONFIG_PATH, encoding="utf-8-sig") as f:  # tolerate a BOM (e.g. saved by Notepad)
+                saved = json.load(f)
+            if not isinstance(saved, dict):
+                raise ValueError("not a settings object")
+            cfg.update(saved)
+        except (OSError, ValueError) as e:
+            # Damaged (e.g. cut off by a crash or power loss): keep a copy for reference and start with defaults,
+            # rather than refusing to start every time.
+            bad = CONFIG_PATH + time.strftime(".broken-%Y%m%d-%H%M%S")
+            try:
+                os.replace(CONFIG_PATH, bad)
+            except OSError:
+                bad = None
+            print(f"config.json couldn't be read ({e}); starting with default settings."
+                  + (f" The old file was kept as {os.path.basename(bad)}." if bad else ""))
     save_config(cfg)
     return cfg
 
 
 def save_config(cfg):
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    """Write config.json atomically (a temporary file, then a rename), so it is never left half-written."""
+    tmp = f"{CONFIG_PATH}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
+    for attempt in range(20):  # Windows refuses the rename while another program has the file open: retry briefly
+        try:
+            os.replace(tmp, CONFIG_PATH)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    print("Couldn't save config.json (it's in use by another program).")
 
 
 CFG = load_config()
@@ -817,12 +852,28 @@ def lan_addresses():
 ENGINE = None
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False  # on Windows reuse lets a second copy share the port
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return  # the other side hung up (a closed tab, the launcher's status check): nothing to report
+        super().handle_error(request, client_address)
+
+
+def mlptcg_on(port):
+    """Is a copy of MLPTCG already answering on this port? (No proxy: this is always this PC.)"""
+    try:
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with op.open(f"http://127.0.0.1:{port}/api/status", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
 def main():
     global ENGINE
-    if sys.stdout is None or sys.stderr is None:  # started hidden (pythonw): write messages to server.log
-        log = open(os.path.join(ROOT, "server.log"), "a", encoding="utf-8", buffering=1)
-        sys.stdout = sys.stderr = log
-        print("\n--- " + time.strftime("%Y-%m-%d %H:%M:%S") + " ---")
     init_db()
     build_data_js()
     ENGINE = Engine()
@@ -832,13 +883,25 @@ def main():
         host = "127.0.0.1"
     elif os.environ.get("PORT", "").isdigit() and int(os.environ["PORT"]) != port:
         port, host = int(os.environ["PORT"]), "127.0.0.1"
-    ThreadingHTTPServer.allow_reuse_address = False  # on Windows reuse lets a second copy share the port
-    try:
-        srv = ThreadingHTTPServer((host, port), Handler)
-    except OSError:
-        print(f"MLPTCG is already running on port {port}. Open http://localhost:{port}")
-        return
-    srv.daemon_threads = True
+    srv = None
+    for p in [port] + list(range(port + 1, port + 21)):
+        try:
+            srv = Server((host, p), Handler)
+        except OSError:
+            if p == port and mlptcg_on(port):
+                print(f"MLPTCG is already running on port {port}. Open http://localhost:{port}")
+                return
+            continue
+        if p != port:
+            print(f"Port {port} is used by another program, so MLPTCG is using port {p}.")
+            port = p
+            if "--port" not in sys.argv and not os.environ.get("PORT"):
+                CFG["port"] = p
+                save_config(CFG)
+        break
+    if srv is None:
+        print(f"Couldn't start: ports {port}-{port + 20} are all in use.")
+        sys.exit(1)
     updater.start_background(CFG)
     want = CFG.pop("setup_ai", None)  # chosen in MLPTCG-Setup.exe: install the AI assistant on first start
     if want:
@@ -863,4 +926,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+        print("MLPTCG's server stopped because of an error:")
+        traceback.print_exc()
+        sys.exit(1)
