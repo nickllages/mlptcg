@@ -8,6 +8,7 @@ database, no config. Without the server the site runs browsing, consensus, top d
 """
 import hashlib
 import json
+import glob
 import os
 import re
 import shutil
@@ -20,7 +21,7 @@ FILES = ["index.html", "cloud.js", "app.js", "styles.css", "sim.js", "sim.css", 
 DIRS = ["icons", "sprites", "vendor"]
 GRADLE = os.path.join(ROOT, "mobile", "android", "app", "build.gradle")
 # Not part of app updates: the apps keep their own service-worker stub, and these are only for GitHub.
-NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattributes", "MLPTCG-Setup.exe"}
+NOT_IN_UPDATE = {"update.json", "sw.js", "README.md", ".nojekyll", ".gitattributes", "MLPTCG-Setup.exe", "MLPTCG.apk"}
 TEXT = (".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".svg", ".md")
 
 
@@ -110,6 +111,12 @@ def main():
         shutil.copy2(build_installer.build(), os.path.join(OUT, "MLPTCG-Setup.exe"))
     else:
         print("Not on Windows: the site is built without MLPTCG-Setup.exe")
+    # The Android app offered on the Download page: the newest test APK in mobile/dist (built with the app, not stored in git).
+    apks = sorted(glob.glob(os.path.join(ROOT, "mobile", "dist", "MLPTCG-*-test.apk")), key=os.path.getmtime)
+    if apks:
+        shutil.copy2(apks[-1], os.path.join(OUT, "MLPTCG.apk"))
+    else:
+        print("No APK in mobile/dist: the site is built without MLPTCG.apk")
     open(os.path.join(OUT, ".nojekyll"), "w").close()
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as f:
         f.write("# MLPTCG (online edition)\n\nCard database, per-archetype consensus, tournament decklists, deck builder and solo simulator "
