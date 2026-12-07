@@ -11,10 +11,8 @@ web/data.js
 web/app-source.html
 __pycache__/
 *.pyc
-.claude/settings.local.json
-.claude/
 
-# Static claude.ai artifact version copied from the first session
+# Old static version of the deck lab
 mlp-deck-lab/
 
 # Public static site build (its own repo)
