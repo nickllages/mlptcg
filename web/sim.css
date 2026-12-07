@@ -24,7 +24,7 @@
 .sbtn{border:1px solid var(--tbl-line);background:rgba(255,255,255,.06);color:var(--tbl-ink);border-radius:8px;padding:6px 11px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;font-family:inherit}
 .sbtn:hover:not(:disabled){background:rgba(255,255,255,.14)}
 .sbtn:disabled{opacity:.4;cursor:not-allowed}
-.sbtn.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sbtn.go{background:var(--harmony);border-color:var(--harmony);color:var(--harmony-ink)}
 .sbtn.warn{background:#7a2232;border-color:#a8344a}
 .sbtn.sm{padding:4px 8px;font-size:12px}
 .sbtn:focus-visible{outline:2px solid var(--glow);outline-offset:2px}

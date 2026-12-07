@@ -170,7 +170,7 @@ async function refreshAccount() {
       S.own = c.collection || {}; S.decks = dk.decks || [];
     } else { S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
   } catch { S.online = false; S.me = null; S.own = {}; S.decks = lsGet("hdl-local-decks", []); }
-  S.meKnown = true; applyPalette(PALETTE); if (!$("#v-settings").hidden) renderSettings();  // Spike's palette depends on the account
+  S.meKnown = true; applyPalette(PALETTE); if ($("#v-settings") && !$("#v-settings").hidden) renderSettings();  // Spike's palette depends on the account
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
     $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, create a room and send the code to a friend. Accounts, collections and the AI assistant need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
@@ -1087,7 +1087,7 @@ window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmp
   route: () => route()};
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";  // the simulator is the start page
-  for (const x of VIEWS) $("#v-" + x).hidden = x !== v;
+  for (const x of VIEWS) { const el = $("#v-" + x); if (el) el.hidden = x !== v; }
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".menu a[data-view]").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $$(".menu .mi").forEach(mi => { mi.classList.toggle("active", mi.dataset.views.split(" ").includes(v)); closeMenus(); });
@@ -1106,7 +1106,7 @@ const PALETTES = [
   // c: [main colour, second colour] in light mode, d: in dark mode (the same values as styles.css)
   {id: "", name: "Berry", sub: "MLPTCG default", c: ["#B8306F", "#137473"], d: ["#FF6CAE", "#48C7C3"]},
   {id: "twilight", name: "Twilight Sparkle", sub: "Magic", c: ["#7B3FB0", "#BA2C6F"], d: ["#B98AF0", "#F07AB6"]},
-  {id: "applejack", name: "Applejack", sub: "Honesty", c: ["#A95012", "#357832"], d: ["#F59A52", "#74C76A"]},
+  {id: "applejack", name: "Applejack", sub: "Honesty", c: ["#A95012", "#32722F"], d: ["#F59A52", "#74C76A"]},
   {id: "fluttershy", name: "Fluttershy", sub: "Kindness", c: ["#A84072", "#7B6608"], d: ["#F49AC4", "#EBD15F"]},
   {id: "pinkie", name: "Pinkie Pie", sub: "Laughter", c: ["#B92F75", "#176E98"], d: ["#FF7EC0", "#6CCCF0"]},
   {id: "rarity", name: "Rarity", sub: "Generosity", c: ["#4B4FB5", "#226E95"], d: ["#9EA2F5", "#6FC8EE"]},
@@ -1123,13 +1123,14 @@ function applyPalette(id) {
 }
 function renderSettings() {
   applyPalette(PALETTE);
+  if (!$("#st-palettes")) return;
   segSet($("#st-theme"), THEME);
   $("#st-palettes").innerHTML = PALETTES.filter(p => !p.admin || (S.me && S.me.is_admin)).map(p =>
     `<button class="pal" role="radio" aria-checked="${p.id === (paletteOk(PALETTE) ? PALETTE : "")}" data-pal="${p.id}"><span class="sw" style="--sa:${p.c[0]};--sh:${p.c[1]};--sad:${p.d[0]};--shd:${p.d[1]}"></span><span class="pn"><b>${esc(p.name)}</b><small>${esc(p.sub)}${p.admin ? " · only you" : ""}</small></span></button>`).join("");
   $("#st-data").innerHTML = DATA_HTML;
 }
-$("#st-theme").addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; THEME = b.dataset.v; lsSet("hdl-theme", THEME); applyTheme(THEME); renderSettings(); });
-$("#st-palettes").addEventListener("click", e => { const b = e.target.closest("[data-pal]"); if (!b) return; PALETTE = b.dataset.pal; lsSet("hdl-palette", PALETTE); applyPalette(PALETTE); renderSettings(); });
+$("#st-theme")?.addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (!b) return; THEME = b.dataset.v; lsSet("hdl-theme", THEME); applyTheme(THEME); renderSettings(); });
+$("#st-palettes")?.addEventListener("click", e => { const b = e.target.closest("[data-pal]"); if (!b) return; PALETTE = b.dataset.pal; lsSet("hdl-palette", PALETTE); applyPalette(PALETTE); renderSettings(); });
 applyPalette(PALETTE);
 
 /* Installable app (PWA) */

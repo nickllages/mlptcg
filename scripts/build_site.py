@@ -63,6 +63,27 @@ def data_js():
     return js.replace("<", "\\u003c")
 
 
+# Scripts and style sheets the page loads. GitHub Pages lets browsers keep files for 10 minutes, so right after a
+# publish a browser could pair the new page with an old app.js (or the reverse) and break. Asking for each file with
+# its content hash (app.js?v=1a2b3c4d5e) makes the page always load the exact files it was built with; unchanged files
+# keep their address, so they stay cached.
+ASSETS = ["styles.css", "data.js", "cloud.js", "app.js", "sim.css", "sim.js"]
+
+
+def stamp_assets():
+    page = os.path.join(OUT, "index.html")
+    html = open(page, encoding="utf-8").read()
+    for name in ASSETS:
+        digest = hashlib.sha256(open(os.path.join(OUT, name), "rb").read()).hexdigest()[:10]
+        attr = "href" if name.endswith(".css") else "src"
+        old = f'{attr}="{name}"'
+        if html.count(old) != 1:
+            raise SystemExit(f"index.html should load {name} exactly once ({old})")
+        html = html.replace(old, f'{attr}="{name}?v={digest}"')
+    with open(page, "w", encoding="utf-8", newline="\n") as f:
+        f.write(html)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     try:
@@ -102,6 +123,7 @@ def main():
                 b = open(fp, "rb").read()
                 if b"\r\n" in b:
                     open(fp, "wb").write(b.replace(b"\r\n", b"\n"))
+    stamp_assets()
     with open(os.path.join(OUT, ".gitattributes"), "w", newline="\n") as f:
         f.write("* -text\n")
     version, changed = write_update_manifest(previous)
