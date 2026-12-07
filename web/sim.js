@@ -1026,6 +1026,19 @@ function unwrap(g, s, sl, k) {
   fire(g, "unwrap", {seat: s, u: sl.c.u});
   return true;
 }
+/* Tokens on a Character: Presents as little gift-box icons (coloured for their pony, with a count when stacked),
+   other tokens (Treat) as a labelled pill. */
+const PRESENT_COLORS = {"Twilight Sparkle": ["#A66BD3", "#F45B9A"], "Fluttershy": ["#F7E07A", "#F49AC2"], "Pinkie Pie": ["#F49AC2", "#34B8E6"],
+  "Applejack": ["#F5A54A", "#D9363E"], "Rainbow Dash": ["#6CC6F0", "#E8433A"], "Rarity": ["#F3F1FA", "#5B4BB7"]};
+function giftSvg(k) {
+  const [box, rib] = PRESENT_COLORS[k.replace(/'s Present$/i, "")] || ["#F28C28", "#fff3d6"];
+  return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.2C10.4 3.6 6.6 3.4 6.6 5.4S10 7.2 12 7.2zm0 0c1.6-3.6 5.4-3.8 5.4-1.8S14 7.2 12 7.2z" fill="none" stroke="${rib}" stroke-width="1.7" stroke-linejoin="round"/><rect x="4" y="11" width="16" height="10" rx="1.6" fill="${box}"/><rect x="3" y="7.4" width="18" height="4.6" rx="1.3" fill="${box}" stroke="rgba(0,0,0,.18)" stroke-width=".6"/><rect x="10.6" y="7.4" width="2.8" height="13.6" fill="${rib}"/></svg>`;
+}
+function tokHtml(sl) {
+  const ks = Object.keys(sl.tok || {}).filter(k => sl.tok[k]), pres = ks.filter(isPresent), other = ks.filter(k => !isPresent(k));
+  const icons = pres.length ? `<div class="presents">${pres.map(k => `<span class="pres" title="${esc(k)}${sl.tok[k] > 1 ? ` ×${sl.tok[k]}` : ""}" aria-label="${esc(k)}${sl.tok[k] > 1 ? `, ${sl.tok[k]}` : ""}">${giftSvg(k)}${sl.tok[k] > 1 ? `<b>${sl.tok[k]}</b>` : ""}</span>`).join("")}</div>` : "";
+  return icons + other.map((t, i) => `<span class="treat" style="top:${(pres.length ? 22 : -8) + i * 20}px">${esc(t)}${sl.tok[t] > 1 ? ` ×${sl.tok[t]}` : ""}</span>`).join("");
+}
 /* Unwrapping always asks first, in a Yes/No popup: at the beginning of your turn for each of your Presents
    ("At the beginning of each turn, you can Unwrap this Present"), and when another card's effect Unwraps one
    (with several Presents on that Character, you're asked about each until you say Yes to one). */
@@ -1733,7 +1746,7 @@ function slotHtml(seat, col) {
     inner = cardHtml(sl.c, seat, {tap: sl.tapped, drag: true, ref: rk, cls: pk.has(rk) ? (ch.has(rk) ? "sel" : "") : ""})
       + `<span class="ins ${v > base ? "up" : v < base ? "down" : ""}" title="Inspiration">${v}</span>`
       + itemsOf(sl).map((it, ii, all) => { const ir = `item:${seat}:${it.u}`; return `<div class="itm" style="--ii:${ii - (all.length - 1) / 2}" title="${esc(CN(sl.c.id).name)} is Adorned with ${esc(CN(it.id).name)}">${cardHtml(it, seat, {cls: (pk.has(ir) ? (ch.has(ir) ? "sel" : "drop-ok") : ""), drag: true, ref: ir})}</div>`; }).join("")
-      + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}${sl.tok[t] > 1 ? ` ×${sl.tok[t]}` : ""}</span>`).join("")
+      + tokHtml(sl)
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
       + (() => { if (!canAct(seat) || g.winner != null || g.active !== seat) return "";
