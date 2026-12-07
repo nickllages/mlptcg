@@ -580,3 +580,57 @@ details.logbox .log{margin-top:7px}
 .pubrooms > b{font-size:13px}
 #l-pub{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto}
 .pubnote{font-size:13px;margin:0}
+/* Play lobby: the join-by-code box and button share a row */
+.lobby .codewrap{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-size:13px}
+.lobby .coderow{display:flex;gap:8px}
+.lobby .coderow input{flex:1;min-width:0}
+.lobby .coderow #l-join{margin-top:0;flex:0 0 auto}
+.ltabs,.lt-short{display:none}
+.ltabs .pubn:not(:empty){display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:800}
+/* Phones: the whole Play page fits on one screen. Solo and Online are tabs, the descriptions are left out, and Harmony
+   payment and animations live in Settings (they're there too). */
+@media (max-width:760px), (max-height:560px){
+  body:has(#v-play:not([hidden])) main.wrap{padding-block:10px 12px}
+  body:has(#v-play:not([hidden])) #foot{display:none}
+  #sim-root .head{flex-wrap:nowrap;align-items:center;margin-bottom:10px;gap:8px}
+  #sim-root .head h1{font-size:24px}
+  #sim-root .head > div > p{display:none}
+  #sim-root .head .btnrow{flex-wrap:nowrap;gap:6px}
+  #sim-root .head .btn{padding:6px 10px;font-size:13px}
+  .lt-long{display:none}.lt-short{display:inline}
+  .ltabs{display:flex;margin-bottom:10px}
+  .ltabs button{flex:1;justify-content:center}
+  .lobby{gap:0}
+  .lobby[data-tab="solo"] .lp-online,.lobby[data-tab="online"] .lp-solo,.lobby .lp-pay{display:none}
+  .lobby .pane{padding:12px}
+  .lobby .pane > h2,.lobby .pane > p{display:none}
+  .lobby .form{gap:8px}
+  .lobby #l-solo{margin-top:8px}
+  .lobby .form .btnrow{margin-top:8px;margin-bottom:0;flex-wrap:nowrap}
+  .lobby .form .btnrow .btn{flex:1;justify-content:center;padding-inline:8px;font-size:13px}
+  .pubrooms{margin:4px 0 0}
+  #l-pub{max-height:max(62px, calc(100dvh - 560px))}  /* the list takes whatever height is left, and scrolls inside */
+  .lobby .codewrap{margin-top:8px}
+}
+/* Phones held sideways (short screens): the fields sit in two columns so a tab still fits without scrolling */
+@media (max-height:560px) and (min-width:561px){
+  #sim-root .head{margin-bottom:6px}
+  .ltabs{margin-bottom:6px}
+  .lobby .pane{padding:8px 12px}
+  .lobby .form{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;align-items:start}
+  .lp-solo .form > #l-solo,.lp-solo .form > .err{grid-column:1 / -1}
+  .lp-solo .form > #l-solo{margin-top:2px}
+  .lp-online .form > *{grid-column:1}
+  .lp-online .form > .pubrooms{grid-column:2;grid-row:1 / span 6;margin:0}
+  .lp-online .form > .btnrow{margin-top:2px}
+  .lobby .codewrap{margin-top:2px}
+  #l-pub{max-height:calc(100dvh - 236px)}
+  .lp-solo .form{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lobby .form > .err:empty{display:none}
+  .lobby .codewrap > label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  body:has(#v-play:not([hidden])) main.wrap{padding-block:8px 6px}
+  .lobby .form select,.lobby .form input{min-height:36px;padding-block:5px}
+  .lobby .form label{gap:3px}
+}
+.lobby .codein{text-transform:uppercase;letter-spacing:.2em}
+.lobby .codein::placeholder{text-transform:none;letter-spacing:normal}

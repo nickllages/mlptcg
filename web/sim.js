@@ -1715,7 +1715,7 @@ function openMenu() {
     const k = x.dataset.menu; closeLayer();
     if (k === "flip" || k === "settings") onDo(k);
     else if (k === "tutorial") startTutorial(null, true);
-    else if (k === "upright") { SET.upright = !upright(); saveSet(); render(); refit(); }
+    else if (k === "upright") { SET.layout = upright() ? "sideways" : "upright"; saveSet(); render(); refit(); }
     else if (k === "log") openLog();
     else onTool(k);
   });
@@ -1906,6 +1906,8 @@ function render() {
   tutHighlight();
   const lg = $("#sim-log"); if (lg && atBottom) lg.scrollTop = lg.scrollHeight;
   fitBoard();  // before the cards start sliding: the slide offsets would count as overflow and shrink the table
+  // and again once the slides finish and pictures and labels have settled (they can widen a row after the first measure)
+  clearTimeout(render.ft); render.ft = setTimeout(fitBoard, 420);
   if (SET.anim && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     $$("[data-u]", r).forEach(el => {
       const prev = before.get(el.dataset.u); if (!prev) return;
@@ -1933,7 +1935,8 @@ const PHONE = matchMedia("(max-height: 560px), (pointer: coarse) and (max-width:
 PHONE.addEventListener("change", () => { if (G && SHOWN) render(); });
 // The upright table (phones only): opponent at the top, your three columns in the middle, hand at the bottom.
 const UPRIGHT_OK = matchMedia("(pointer: coarse)");
-const upright = () => !!SET.upright && UPRIGHT_OK.matches;
+// Phones play upright unless the player picks "Hold the phone sideways" in the Menu.
+const upright = () => SET.layout !== "sideways" && UPRIGHT_OK.matches;
 const FIT_FILL = matchMedia("(pointer: coarse), (max-height: 560px), (max-width: 760px)");
 function fitNeed(full) {
   const b = full.querySelector(".sim-board"); if (!b) return null;
@@ -2052,24 +2055,25 @@ function lobbyHtml() {
       ${NET.seat === 0 ? `<div class="btnrow go-row"><button class="btn primary" id="l-startnet" ${s1 ? "" : "disabled"}>Start game</button><button class="btn" id="l-cancel">Cancel</button></div>` : `<p>Waiting for the host to start…</p><button class="btn" id="l-cancel">Leave</button>`}</div></div>`;
   }
   return `<div class="head"><div><h1>Play</h1><p>A full table for the MLP TCG: turn steps, Harmony, the Contact Phase, Plans and Story are handled for you, and card effects run automatically when the simulator can read them. Anything it can't read shows up as a prompt with the card text.</p></div>
-      <div class="btnrow"><button class="btn" id="l-tutorial">How to use the simulator</button><button class="btn" id="l-settings">Table &amp; sleeves</button></div></div>
-    <div class="lobby">
-      <div class="pane"><h2>Solo</h2><p>Practice against an empty board, or play both sides yourself.</p>
+      <div class="btnrow"><button class="btn" id="l-tutorial"><span class="lt-long">How to use the simulator</span><span class="lt-short">Tutorial</span></button><button class="btn" id="l-settings"><span class="lt-long">Table &amp; sleeves</span><span class="lt-short">Settings</span></button></div></div>
+    <div class="seg ltabs" role="tablist" aria-label="Solo or online"><button data-ltab="solo" aria-pressed="${LOBBY.tab !== "online"}">Solo</button><button data-ltab="online" aria-pressed="${LOBBY.tab === "online"}">Online<span class="pubn" id="l-pubn">${pubCount()}</span></button></div>
+    <div class="lobby" data-tab="${LOBBY.tab === "online" ? "online" : "solo"}">
+      <div class="pane lp-solo"><h2>Solo</h2><p>Practice against an empty board, or play both sides yourself.</p>
         <div class="form"><label>Your deck${sel("l-deck", LOBBY.deck)}</label>
           <label>Opponent<select id="l-mode"><option value="goldfish">No opponent (practice draws and combos)</option><option value="both" ${LOBBY.mode === "both" ? "selected" : ""}>Play both sides (hot-seat)</option></select></label>
           <label id="l-odeck-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Opponent deck${sel("l-odeck", LOBBY.odeck)}</label>
           <label id="l-first-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Who goes first${firstSel("l-first", LOBBY.first)}</label>
           <label id="l-bo-l" ${LOBBY.mode === "both" ? "" : "hidden"}>Match${boSel("l-bo", LOBBY.bo)}</label>
           <div class="err" id="l-err"></div><button class="btn primary" id="l-solo">Start solo game</button></div></div>
-      <div class="pane"><h2>Play online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: open a public room that anyone can join, join one from the list, or make a private room and send a friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
+      <div class="pane lp-online"><h2>Play online</h2><p>Play anyone, anywhere, from the MLPTCG site or app: open a public room that anyone can join, join one from the list, or make a private room and send a friend the code.${H.S.me && H.S.online ? " You can also challenge players signed in to your server." : ""}</p>
         <div class="form"><label>Your deck${sel("l-ndeck", LOBBY.ndeck)}</label>
           ${H.S.me && H.S.online && !H.S.cloud ? `<div id="l-online">${onlineHtml()}</div>` : ""}
           <label>Your name<input id="l-name" value="${esc(name)}" placeholder="Name shown at the table" ${H.S.me ? "readonly" : ""}></label>
           <div class="btnrow"><button class="btn primary" id="l-createpub">Create a public room</button><button class="btn" id="l-create">Private room (code only)</button></div>
           ${window.MLPCloud && MLPCloud.on() ? `<div class="pubrooms"><b>Public rooms</b><div id="l-pub">${pubHtml()}</div></div>` : ""}
-          <label>Or join with a code<input id="l-code" placeholder="e.g. K7Q2M" maxlength="5" style="text-transform:uppercase;letter-spacing:.2em"></label>
-          <div class="err" id="l-nerr"></div><button class="btn" id="l-join">Join</button></div></div>
-      <div class="pane"><h2>Harmony payment</h2><p>How Scenes get tapped when you play a card.</p>
+          <div class="codewrap"><label for="l-code">Or join with a code</label><div class="coderow"><input id="l-code" placeholder="Room code" maxlength="5" autocapitalize="characters" autocomplete="off" class="codein"><button class="btn" id="l-join">Join</button></div></div>
+          <div class="err" id="l-nerr"></div></div></div>
+      <div class="pane lp-pay"><h2>Harmony payment</h2><p>How Scenes get tapped when you play a card.</p>
         <div class="seg" id="l-pay"><button data-v="auto" aria-pressed="${SET.autoPay}">Automatic</button><button data-v="manual" aria-pressed="${!SET.autoPay}">Manual (I tap Scenes)</button></div>
         <p style="margin-top:10px;font-size:13px">Automatic taps face-down Scenes first so face-up ones stay ready for Inspo Boost. Manual asks you to click the Scenes yourself before the card resolves.</p>
         <label class="check" style="margin-top:6px"><input type="checkbox" id="l-anim" ${SET.anim ? "checked" : ""}> Card animations</label></div>
@@ -2130,6 +2134,11 @@ function bindLobby() {
   on("l-pub", "click", e => { const b = e.target.closest("[data-pub]"); if (b) join(b.dataset.pub, b); });
   on("l-cancel", "click", leave);
   on("l-startnet", "click", startNetGame);
+  // Phones show one of Solo and Online at a time (the tabs only appear on narrow screens).
+  for (const b of document.querySelectorAll("[data-ltab]")) b.addEventListener("click", () => {
+    LOBBY.tab = b.dataset.ltab; const lb = document.querySelector(".lobby[data-tab]"); if (lb) lb.dataset.tab = LOBBY.tab;
+    for (const x of document.querySelectorAll("[data-ltab]")) x.setAttribute("aria-pressed", String(x === b));
+  });
 }
 
 /* ================= Public rooms =================
@@ -2156,7 +2165,8 @@ function pubHtml() {
   return rows.map(r => { const ok = r.proto === P2P_PROTO;
     return `<div class="saved"><div class="nm"><b>${esc(String(r.name || "Player").slice(0, 24))}</b><span>${esc(String(r.deck || "A deck").slice(0, 48))} · ${ok ? ago(r.ts) : "different version of MLPTCG"}</span></div><button class="btn small ${ok ? "primary" : ""}" data-pub="${esc(r.code)}" ${ok ? "" : "disabled"}>Join</button></div>`; }).join("");
 }
-function renderPub() { const el = $("#l-pub"); if (el) el.innerHTML = pubHtml(); }
+function renderPub() { const el = $("#l-pub"); if (el) el.innerHTML = pubHtml(); const n = $("#l-pubn"); if (n) n.textContent = pubCount(); }
+function pubCount() { const n = (LOBBY.pub || []).filter(r => r.proto === P2P_PROTO && /^[A-Z2-9]{5}$/.test(String(r.code || ""))).length; return n ? String(n) : ""; }
 
 /* An open room doesn't keep you on the Play page. Elsewhere in the app a small floating box shows the room; when someone
    joins (or the host starts the game) it flashes, so you know to go back. */
