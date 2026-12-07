@@ -755,3 +755,9 @@ details.logbox .log{margin-top:7px}
 .sim-full.phone .sim-hand{padding-right:calc(var(--pnw) + 16px)}
 .sim-full.phone .sim-board .midline{padding-right:8px}
 @media (orientation:portrait){.sim-full.upright.phone .pdock .pbox{margin-bottom:calc(var(--hcw) * 1.378 + 14px)}}
+
+/* The Contact being resolved glows pink-red, so it can't be confused with the gold outline of cards you can choose
+   (for example targets for a Pre-Plan trigger during the Contact Phase). */
+.sim-full{--contact:#ff4f7b}
+.slot.cur{border-color:var(--contact);box-shadow:0 0 0 2px var(--contact),0 0 26px rgba(255,79,123,.5)}
+.exbox{border-color:var(--contact)}
