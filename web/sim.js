@@ -631,6 +631,8 @@ function candidates(g, e, op) {
   return out;
 }
 const refKey = r => [r.z, r.s, r.col ?? r.u].join(":");
+// A card's data-ref ("adv:0:2", "hand:1:u12", …) as a target.
+const refOf = ref => { const [z, s, rest] = ref.split(":"); return (z === "adv" || z === "item") ? {z, s: +s, col: +rest} : {z, s: +s, u: rest}; };
 function applyActs(g, e, op, refs) {
   if (op.acts.some(a => a.a === "swap2")) {
     if (refs.length === 2 && refs[0].z === "adv" && refs[1].z === "adv" && refs[0].s === refs[1].s) { swapSlots(g, refs[0].s, refs[0].col, refs[1].col); log(g, e.seat, "The two Characters switched positions."); }
@@ -830,8 +832,12 @@ function execOp(g, e, op) {
       if (op.paid) e.paid = 0;
       const cand = candidates(g, e, op);
       if (!cand.length) { log(g, e.seat, `No valid target for: ${op.label || "effect"}.`); return "done"; }
+      // An Event dropped onto a card aims at it: the first choice it fits is made with that card, without asking.
+      const aimK = e.aim && refKey(e.aim), aim = aimK && cand.find(r => refKey(r) === aimK);
+      if (aim) delete e.aim;
       if (op.must && !op.upto && cand.length <= op.n) { applyActs(g, e, op, cand); return "done"; }
-      g.pick = {kind: "pick", owner: e.seat, op, cand, chosen: [], n: op.n, label: op.label || "Choose a target", qid: e.id};
+      if (aim && Math.min(op.n || 1, cand.length) === 1) { applyActs(g, e, op, [aim]); return "done"; }
+      g.pick = {kind: "pick", owner: e.seat, op, cand, chosen: aim ? [aim] : [], n: op.n, label: op.label || "Choose a target", qid: e.id};
       return "wait";
     }
     case "manual": g.pick = {kind: "manual", owner: e.seat, text: op.text, card: e.card, label: "Resolve by hand"}; return "wait";
@@ -1082,6 +1088,7 @@ function playCard(g, seat, u, target, prepaid) {
     g.reveal = {id: d.card.id, seat, ts: Date.now()};
     log(g, seat, `Played ${c.name} (${cost} Harmony).`);
     if (!queue(g, seat, d.card, "event")) finishEntry(g, {kind: "event", card: d.card, seat});
+    else if (target && typeof target === "object") g.q[g.q.length - 1].aim = target;  // dropped onto this card
     fire(g, "event", {seat, id: d.card.id});
   }
   return null;
@@ -2445,7 +2452,7 @@ function moveTo(g, u, seat, where) {
   else if (where === "scenes") { d.card.t = false; d.card.f = false; P.scenes.push(d.card); }
   return null;
 }
-function onDrop(u, target) {
+function onDrop(u, target, aim) {
   const g = G; const L = locate(g, u); if (!L) return;
   const [kind, s, col] = target.split(":"); const seat = s != null ? +s : L.s;
   if (!canAct(L.s)) return;
@@ -2460,7 +2467,7 @@ function onDrop(u, target) {
   if (kind === "play") {
     if (L.z !== "hand") return;
     if (g.active !== L.s || g.phase !== "main") { toast("You can play cards in your Main Phase."); return; }
-    commit(gg => playCard(gg, L.s, u, null)); return;
+    commit(gg => playCard(gg, L.s, u, aim || null)); return;
   }
   if (!freeOk()) { if (!(kind === "hand" && L.z === "hand")) toast(FREE_MSG); return; }
   if (kind === "hand") { if (L.z !== "hand") commit(gg => moveTo(gg, u, L.s, "hand")); return; }
@@ -2473,7 +2480,7 @@ function onCardClick(el) {
   const g = G; const u = el.dataset.u; const ref = el.dataset.ref || (el.closest("[data-ref]") || {}).dataset?.ref;
   if (el.dataset.id) { PREVIEW = el.dataset.id; PREVIEW_U = el.dataset.u || null; paintPreview(); }
   if (g.pick && g.pick.kind === "pick" && canAct(g.pick.owner) && ref) {
-    const [z, s, rest] = ref.split(":"); const r = (z === "adv" || z === "item") ? {z, s: +s, col: +rest} : {z: z === "scene" ? "scene" : z, s: +s, u: rest};
+    const r = refOf(ref);
     if (g.pick.cand.some(x => refKey(x) === refKey(r))) { commit(gg => resolvePick(gg, r)); return; }
   }
   const L = u ? locate(g, u) : null;
@@ -2675,9 +2682,9 @@ function handDropMode(u) {
   if (CN(L.card.id).type === "event" && g.phase === "main" && g.active === L.s && !g.pick && !g.pay && !g.q.length) return {k: "play", msg: `Drop to play ${CN(L.card.id).name}`};
   return null;
 }
-function dropOutOfHand(u, mode) {
+function dropOutOfHand(u, mode, aim) {
   const g = G, L = locate(g, u); if (!L) return;
-  if (mode.k === "play") { onDrop(u, "play"); return; }
+  if (mode.k === "play") { onDrop(u, "play", aim); return; }
   if (mode.k === "pick") { commit(gg => resolvePick(gg, {z: "hand", s: L.s, u})); return; }
   commit(gg => { const id = L.card.id; moveTo(gg, u, L.s, "rest"); fire(gg, "discard", {seat: L.s, id}); if (gg.p[gg.active].hand.length <= 10) { gg.phase = "main"; endTurn(gg); } });
 }
@@ -2714,7 +2721,7 @@ document.addEventListener("pointerup", e => {
     const t = document.elementFromPoint(e.clientX, e.clientY); const dz = t && t.closest("[data-drop]");
     clearHandGap(d);
     if (dz && d.inHand && dz.classList.contains("sim-hand")) reorderHand(d, e.clientX);
-    else if (d.mode && t && !t.closest(".sim-hand") && (d.mode.k !== "play" || t.closest(".sim-board"))) { if (SEL === d.u) SEL = null; dropOutOfHand(d.u, d.mode); }
+    else if (d.mode && t && !t.closest(".sim-hand") && (d.mode.k !== "play" || t.closest(".sim-board"))) { if (SEL === d.u) SEL = null; const rf = t.closest("[data-ref]"); dropOutOfHand(d.u, d.mode, rf ? refOf(rf.dataset.ref) : null); }
     else if (dz) { if (SEL === d.u) SEL = null; onDrop(d.u, dz.dataset.drop); }
     suppressClick = true; setTimeout(() => suppressClick = false, 50);
   }
