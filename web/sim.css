@@ -784,3 +784,6 @@ details.logbox .log{margin-top:7px}
 .decide.unwrapbox .uw-why{font-size:13px;opacity:.75}
 .decide.unwrapbox .acts{display:flex;gap:10px;margin-top:6px}
 .decide.unwrapbox .acts .sbtn{min-width:110px;font-size:16px;padding:12px 18px}
+.decide.unwrapbox .uw-list{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:6px}
+.decide.unwrapbox .uw-list .sbtn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal;gap:3px;padding:10px 14px}
+.decide.unwrapbox .uw-list .sbtn span{font-weight:400;font-size:13px;opacity:.85}

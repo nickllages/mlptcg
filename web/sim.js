@@ -802,9 +802,9 @@ function execOp(g, e, op) {
     case "tobottom": { const pile = P[op.deck]; if (pile.length) pile.unshift(pile.pop()); log(g, e.seat, "Put it on the bottom."); return "done"; }
     case "unwrapone": { const r = op.ref === "last" && e.last && e.last.z === "adv" ? e.last : null; const f = r ? {s: r.s, sl: g.p[r.s].adv[r.col]} : slotByU(g, e.card.u) || (e.last && e.last.z === "adv" ? {s: e.last.s, sl: g.p[e.last.s].adv[e.last.col]} : null); if (f && f.sl) { const asks = askUnwrapOps(f.sl, "effect"); if (!asks.length) log(g, e.seat, `${CN(f.sl.c.id).name} has no Present to Unwrap.`); e.ops.splice(e.i + 1, 0, ...asks); } return "done"; }
     case "askunwrap": {
-      if (op.grp && (e.grpDone || []).includes(op.grp)) return "done";
-      const f = slotByU(g, op.u); if (!f || !f.sl.tok || !f.sl.tok[op.k]) return "done";
-      g.pick = {kind: "unwrap", owner: f.s, u: op.u, k: op.k, why: op.why, grp: op.grp, label: `Unwrap ${op.k} on ${CN(f.sl.c.id).name}?`};
+      const f = slotByU(g, op.u); if (!f || !f.sl.tok) return "done";
+      const ks = (op.ks || [op.k]).filter(k => f.sl.tok[k]); if (!ks.length) return "done";
+      g.pick = {kind: "unwrap", owner: f.s, u: op.u, k: ks[0], ks, why: op.why, label: op.why === "start" ? `Unwrap ${ks[0]} on ${CN(f.sl.c.id).name}?` : `Unwrap a Present on ${CN(f.sl.c.id).name}`};
       return "wait";
     }
     case "selfmove": {
@@ -1034,8 +1034,10 @@ function presentText(k) {
   const m = t.match(/When this Present is Unwrapped,\s*(.+)$/i), r = m ? m[1].trim() : t; return r.charAt(0).toUpperCase() + r.slice(1);
 }
 function askUnwrapOps(sl, why) {
-  const grp = why === "effect" ? rid() : null;
-  return Object.keys(sl.tok || {}).filter(isPresent).flatMap(k => Array(why === "start" ? Math.max(1, sl.tok[k] | 0) : 1).fill(0).map(() => ({t: "askunwrap", u: sl.c.u, k, why, grp})));
+  const ks = Object.keys(sl.tok || {}).filter(isPresent);
+  // An effect that Unwraps must Unwrap one: the popup only asks which (no "No"). At the start of the turn it's optional.
+  if (why === "effect") return ks.length ? [{t: "askunwrap", u: sl.c.u, ks, why}] : [];
+  return ks.flatMap(k => Array(Math.max(1, sl.tok[k] | 0)).fill(0).map(() => ({t: "askunwrap", u: sl.c.u, k, why})));
 }
 function presentsAtStart(g, seat) {
   const P = g.p[seat]; if (P.empty) return;
@@ -1044,15 +1046,16 @@ function presentsAtStart(g, seat) {
   const sl = P.adv.find(x => x && hasTok(x, "Present"));
   g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "presents", ops, i: 0});
 }
-function answerUnwrap(g, yes) {
+function answerUnwrap(g, yes, k) {
   const pk = g.pick, e = g.q[0]; if (!pk || pk.kind !== "unwrap" || !e) return "There's no Present waiting to be unwrapped.";
+  if (!yes && pk.why !== "start") return "This effect Unwraps a Present: choose which one.";
+  k = k && (pk.ks || [pk.k]).includes(k) ? k : pk.k;
   g.pick = null; e.i++;
   const f = slotByU(g, pk.u);
-  if (yes && f && f.sl.tok[pk.k]) {
+  if (yes && f && f.sl.tok[k]) {
     // The Present's effect (and anything reacting to it) resolves right away, before the next question.
-    const n = g.q.length; unwrap(g, f.s, f.sl, pk.k); g.q.unshift(...g.q.splice(n));
-    if (pk.grp) (e.grpDone = e.grpDone || []).push(pk.grp);
-  } else if (f) log(g, pk.owner, `Kept ${pk.k} on ${CN(f.sl.c.id).name} wrapped.`);
+    const n = g.q.length; unwrap(g, f.s, f.sl, k); g.q.unshift(...g.q.splice(n));
+  } else if (f) log(g, pk.owner, `Kept ${k} on ${CN(f.sl.c.id).name} wrapped.`);
   runQueue(g);
   return null;
 }
@@ -2007,7 +2010,12 @@ function unwrapHtml() {
   const g = G, pk = g.pick; if (!pk || pk.kind !== "unwrap" || !canAct(pk.owner)) return "";
   const f = slotByU(g, pk.u), src = (g.q[0] || {card: {id: ""}}).card.id;
   const why = pk.why === "start" ? "Beginning of your turn" : `${esc(CN(src).name || "An effect")} Unwraps a Present`;
-  return `<div class="decide unwrapbox" role="dialog" aria-label="Unwrap a Present"><h3>Unwrap ${esc(pk.k)}?</h3><p class="uw-why">${why}${f ? ` · on ${esc(CN(f.sl.c.id).name)}` : ""}</p><p>${esc(presentText(pk.k))}</p><div class="acts"><button class="sbtn go bigbtn" data-do="unwrapyes">Yes</button><button class="sbtn bigbtn" data-do="unwrapno">No</button></div></div>`;
+  const on = f ? ` · on ${esc(CN(f.sl.c.id).name)}` : "";
+  if (pk.why === "start") return `<div class="decide unwrapbox" role="dialog" aria-label="Unwrap a Present"><h3>Unwrap ${esc(pk.k)}?</h3><p class="uw-why">${why}${on}</p><p>${esc(presentText(pk.k))}</p><div class="acts"><button class="sbtn go bigbtn" data-do="unwrapyes">Yes</button><button class="sbtn bigbtn" data-do="unwrapno">No</button></div></div>`;
+  // Unwrapped by an effect: no "No". With one Present it's just a confirm; with several, pick which.
+  const ks = pk.ks || [pk.k];
+  if (ks.length === 1) return `<div class="decide unwrapbox" role="dialog" aria-label="Unwrap a Present"><h3>Unwrap ${esc(ks[0])}</h3><p class="uw-why">${why}${on}</p><p>${esc(presentText(ks[0]))}</p><div class="acts"><button class="sbtn go bigbtn" data-unwrap="${esc(ks[0])}">Unwrap</button></div></div>`;
+  return `<div class="decide unwrapbox" role="dialog" aria-label="Choose a Present to Unwrap"><h3>Choose a Present to Unwrap</h3><p class="uw-why">${why}${on}</p><div class="uw-list">${ks.map(k => `<button class="sbtn" data-unwrap="${esc(k)}"><b>${esc(k)}</b><span>${esc(presentText(k))}</span></button>`).join("")}</div></div>`;
 }
 function decideHtml() {
   const g = G, d = g.decide; if (!d) return "";
@@ -2885,6 +2893,8 @@ document.addEventListener("click", e => {
   if (ab) { const [k, s, col] = ab.dataset.abil.split(":"); commit(gg => tapAbility(gg, +s, +col, k)); return; }
   const dz = e.target.closest("[data-decide]");
   if (dz) { const v = dz.dataset.decide, seat = viewSeat(); commit(gg => decideAct(gg, seat, v)); return; }
+  const uw = e.target.closest("[data-unwrap]");
+  if (uw) { const k = uw.dataset.unwrap; commit(gg => gg.pick && gg.pick.kind === "unwrap" && !canAct(gg.pick.owner) ? "Waiting for your rival." : answerUnwrap(gg, true, k)); return; }
   const chz = e.target.closest("[data-choose]");
   if (chz) { const i = +chz.dataset.choose; commit(gg => { const pk = gg.pick, en = gg.q[0]; if (!pk || pk.kind !== "choose" || !en) return; const op = en.ops[en.i]; gg.pick = null; en.ops.splice(en.i + 1, 0, ...op.options[i].ops); log(gg, pk.owner, `Chose: ${op.options[i].label}.`); en.i++; runQueue(gg); }); return; }
   const pr = e.target.closest("[data-pickref]");
