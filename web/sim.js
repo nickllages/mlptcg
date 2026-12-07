@@ -698,7 +698,12 @@ function applyActs(g, e, op, refs) {
         if (a.a === "mod") { sl.mod += a.n; log(g, e.seat, `${nm} gets ${a.n > 0 ? "+" : ""}${a.n} Inspiration this turn.`); if (a.n < 0) fire(g, "reduced", {seat: r.s, u: sl.c.u}); }
         else if (a.a === "modmoved") { const n = sl.moved ? a.alt : a.n; sl.mod += n; log(g, e.seat, `${nm} gets +${n} Inspiration this turn${sl.moved ? " (it moved this turn)" : ""}.`); }
         else if (a.a === "modeach") { const n = a.n * countIn(g, e.seat, a.zone, a.what); sl.mod += n; log(g, e.seat, `${nm} gets ${n >= 0 ? "+" : ""}${n} Inspiration this turn.`); }
-        else if (a.a === "moveempty") { const P2 = g.p[r.s], to = P2.adv.findIndex(x => !x); if (to >= 0) { P2.adv[to] = sl; P2.adv[r.col] = null; log(g, e.seat, `${nm} moved to another slot.`); movedSlot(g, r.s, sl); } else log(g, e.seat, `No empty slot, so ${nm} stays put.`); }
+        else if (a.a === "moveempty") {
+          // Always ask where to: one button per empty slot (even when there's only one).
+          const empty = g.p[r.s].adv.map((x, i) => x ? -1 : i).filter(i => i >= 0);
+          if (!empty.length) log(g, e.seat, `No empty slot, so ${nm} stays put.`);
+          else e.ops.splice(e.i + 1, 0, {t: "choose", title: `Where should ${nm} move?`, options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", u: sl.c.u, col: i}]}))});
+        }
         else if (a.a === "swapself") {
           const me = slotByU(g, e.card.u); if (!me || me.s !== r.s || me.c === r.col) continue;
           swapSlots(g, r.s, me.c, r.col); log(g, e.seat, `${CN(me.sl.c.id).name} switched positions with ${nm}.`);
@@ -813,12 +818,12 @@ function execOp(g, e, op) {
       if (!empty.length) { log(g, e.seat, "No empty slot to move to."); return "done"; }
       // Rainbow Dash's Present says "you can Move": staying put is allowed.
       const opt = e.info && e.info.id && (CN(e.info.id) || {}).type === "token";
-      if (empty.length === 1 && !opt) { e.ops.splice(e.i + 1, 0, {t: "moveto", col: empty[0]}); return "done"; }
-      e.ops[e.i] = {t: "choose", options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", col: i}]})).concat(opt ? [{label: "Stay where it is", text: "", ops: []}] : [])};
-      g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), label: "Choose an empty slot"};
+      // Always ask where to, even with a single empty slot.
+      e.ops[e.i] = {t: "choose", title: `Where should ${CN(f.sl.c.id).name} move?`, options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", u: f.sl.c.u, col: i}]})).concat(opt ? [{label: "Stay where it is", text: "", ops: []}] : [])};
+      g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), title: e.ops[e.i].title, label: "Choose an empty slot"};
       return "wait";
     }
-    case "moveto": { const f = slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f || g.p[f.s].adv[op.col]) return "done"; g.p[f.s].adv[op.col] = f.sl; g.p[f.s].adv[f.c] = null; log(g, e.seat, `${CN(f.sl.c.id).name} moved to slot ${op.col + 1}.`); movedSlot(g, f.s, f.sl); return "done"; }
+    case "moveto": { const f = op.u ? slotByU(g, op.u) : slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f || g.p[f.s].adv[op.col]) return "done"; g.p[f.s].adv[op.col] = f.sl; g.p[f.s].adv[f.c] = null; log(g, e.seat, `${CN(f.sl.c.id).name} moved to slot ${op.col + 1}.`); movedSlot(g, f.s, f.sl); return "done"; }
     case "selfplan": {
       const f = slotByU(g, e.card.u); if (!f) return "done";
       let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; }
@@ -858,7 +863,7 @@ function execOp(g, e, op) {
     case "if": { const side = e.seat; const n = op.empty ? g.p[side].adv.filter(x => !x).length : countIn(g, side, op.zone, op.what, op.other ? e.card.u : null); if (op.none ? n === 0 : n >= op.n) e.ops.splice(e.i + 1, 0, ...op.ops); else if (op.else) e.ops.splice(e.i + 1, 0, ...op.else); else log(g, e.seat, `Condition not met; skipped.`); return "done"; }
     case "discount": P.disc = P.disc || []; P.disc.push({what: op.what, n: op.n}); log(g, e.seat, `Your next matching card costs ${op.n} less this turn.`); return "done";
     case "makeplan": { let i = -1; for (let k = 3; k >= 0; k--) if (!P.plans[k]) { i = k; break; } if (i < 0 || !P.main.length) { log(g, e.seat, "No empty Stage for a new Plan."); return "done"; } P.plans[i] = P.main.pop(); log(g, e.seat, `The top card of the deck became a Plan on Stage ${STAGES[i]}.`); return "done"; }
-    case "choose": g.pick = {kind: "choose", owner: e.seat, options: op.options.map(o => ({label: o.label, text: o.text})), label: "Choose one effect"}; return "wait";
+    case "choose": g.pick = {kind: "choose", owner: e.seat, options: op.options.map(o => ({label: o.label, text: o.text})), title: op.title, label: op.title || "Choose one effect"}; return "wait";
     case "lookplan": case "removeplan": {
       const side = op.t === "removeplan" || op.side === "rival" ? other(e.seat) : e.seat;
       const idx = g.p[side].plans.map((c, i) => c ? i : -1).filter(i => i >= 0);
@@ -1982,7 +1987,7 @@ function promptHtml(me) {
   if (g.pick) {
     const pk = g.pick;
     if (!canAct(pk.owner)) return `<h4>Effect</h4><p style="margin:0">Waiting for ${esc(nameOf(pk.owner))}: ${esc(pk.label || "")}</p>`;
-    if (pk.kind === "choose") return `<h4>Choose one · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><div style="display:flex;flex-direction:column;gap:6px">${pk.options.map((o, i) => `<button class="sbtn" style="text-align:left;white-space:normal" data-choose="${i}"><b>${esc(o.label)}</b><br><span style="font-weight:400;font-size:12px">${esc(o.text)}</span></button>`).join("")}</div>`;
+    if (pk.kind === "choose") return `<h4>${pk.title ? esc(pk.title) : `Choose one · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}`}</h4><div style="display:flex;flex-direction:column;gap:6px">${pk.options.map((o, i) => `<button class="sbtn" style="text-align:left;white-space:normal" data-choose="${i}"><b>${esc(o.label)}</b><br><span style="font-weight:400;font-size:12px">${esc(o.text)}</span></button>`).join("")}</div>`;
     if (pk.kind === "unwrap") return ""; // asked in its own popup (unwrapHtml)
     if (pk.kind === "manual") return `<h4>Resolve by hand · ${esc(CN(pk.card.id).name)}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.text)}</p><p style="margin:0 0 8px;font-size:12px;opacity:.75">Use drag and drop and the Selected card / Tools buttons to do this, then press Done.</p><button class="sbtn go" data-do="manualdone">Done</button>`;
     if (pk.kind === "lookplan") {
