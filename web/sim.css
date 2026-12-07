@@ -634,3 +634,11 @@ details.logbox .log{margin-top:7px}
 }
 .lobby .codein{text-transform:uppercase;letter-spacing:.2em}
 .lobby .codein::placeholder{text-transform:none;letter-spacing:normal}
+/* Phones only play upright: turned sideways (a browser that can't lock the screen), they're asked to turn back */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:560px){
+  .sim-full.upright .rotate-msg{display:grid !important;place-items:center;position:absolute;inset:0;z-index:120;background:#120c18;text-align:center;padding:24px}
+  .sim-full.upright .rotate-msg > div{display:flex;flex-direction:column;gap:8px;align-items:center}
+  .sim-full.upright .rotate-msg .rot-ico{font-size:56px;color:var(--glow);animation:rot 2.2s ease-in-out infinite reverse}
+  .sim-full.upright .rotate-msg b{font-family:var(--f-display);font-size:20px}
+  .sim-full.upright .rotate-msg span{color:var(--tbl-muted);font-size:14px}
+}

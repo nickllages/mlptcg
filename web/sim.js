@@ -1707,7 +1707,7 @@ function openMenu() {
   openModal(`<h2 style="font-size:20px;margin-bottom:10px">Menu</h2>
     ${live ? `<div class="menugrp"><b>Deck and cards</b>${freeOk() ? `<div class="menubtns">${b("draw", "Draw 1")}${b("search", "Search deck")}${b("look", "Look at top cards")}${b("shuffle", "Shuffle deck")}${b("mill", "Mill 1")}${b("scene", "Add a Scene")}${b("untapall", "Untap my Scenes")}${b("coin", "Flip a coin")}</div>`
       : `<div class="menubtns">${b("coin", "Flip a coin")}</div><p class="muted" style="font-size:12px;margin:6px 0 0">Drawing, searching and moving cards by hand open up when a card says <b>Resolve by hand</b>, and in practice games. To allow them any time, turn on <b>Sandbox tools</b> in Table, sleeves and settings.</p>`}</div>` : ""}
-    <div class="menugrp"><b>Table</b><div class="menubtns">${g && PHONE.matches ? b("log", "Game log") : ""}${UPRIGHT_OK.matches ? b("upright", upright() ? "Hold the phone sideways" : "Hold the phone upright") : ""}${!NET && g && !g.goldfish ? b("flip", "Switch side") : ""}${b("settings", "Table, sleeves and settings")}${g && (g.tut || NET) ? "" : b("tutorial", "How to use the simulator")}</div></div>
+    <div class="menugrp"><b>Table</b><div class="menubtns">${g && PHONE.matches ? b("log", "Game log") : ""}${!NET && g && !g.goldfish ? b("flip", "Switch side") : ""}${b("settings", "Table, sleeves and settings")}${g && (g.tut || NET) ? "" : b("tutorial", "How to use the simulator")}</div></div>
     ${live && !g.tut ? `<div class="menugrp"><div class="menubtns">${b("concede", "Concede", "danger")}</div></div>` : ""}
     <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Close</button></div>`);
   $(".modal .box").addEventListener("click", e => {
@@ -1715,7 +1715,6 @@ function openMenu() {
     const k = x.dataset.menu; closeLayer();
     if (k === "flip" || k === "settings") onDo(k);
     else if (k === "tutorial") startTutorial(null, true);
-    else if (k === "upright") { SET.layout = upright() ? "sideways" : "upright"; saveSet(); render(); refit(); }
     else if (k === "log") openLog();
     else onTool(k);
   });
@@ -1890,7 +1889,7 @@ function boardHtml() {
     ${phone ? dockHtml(me) + peekHtml() : `<aside class="sim-side">${railHtml()}</aside>`}
     ${g.tut && TUT ? tutHtml() : ""}
     ${covered() ? `<div class="handoff" role="dialog" aria-modal="true" aria-label="Pass the device"><div><span class="ho-ico" aria-hidden="true">⇄</span><h2>${esc(nameOf(me))}</h2><p>Hand the device to ${esc(nameOf(me))}. Their cards stay hidden until they tap below.</p><button class="sbtn go bigbtn" data-do="showhand">Show ${esc(nameOf(me))}'s cards</button></div></div>` : ""}
-    <div class="rotate-msg"><div><div class="rot-ico" aria-hidden="true">⟲</div><b>Turn your phone sideways</b><span>The table is laid out for landscape.</span></div></div>
+    <div class="rotate-msg"><div><div class="rot-ico" aria-hidden="true">⟲</div>${upright() ? "<b>Turn your phone upright</b><span>The table is laid out for holding the phone upright.</span>" : "<b>Turn your phone sideways</b><span>The table is laid out for landscape.</span>"}</div></div>
   </div>`;
 }
 function render() {
@@ -1935,8 +1934,9 @@ const PHONE = matchMedia("(max-height: 560px), (pointer: coarse) and (max-width:
 PHONE.addEventListener("change", () => { if (G && SHOWN) render(); });
 // The upright table (phones only): opponent at the top, your three columns in the middle, hand at the bottom.
 const UPRIGHT_OK = matchMedia("(pointer: coarse)");
-// Phones play upright unless the player picks "Hold the phone sideways" in the Menu.
-const upright = () => SET.layout !== "sideways" && UPRIGHT_OK.matches;
+// Phones always play upright (the apps lock the screen that way). Tablets keep the sideways table: a touch screen
+// whose short side is 600px or more isn't a phone.
+const upright = () => UPRIGHT_OK.matches && Math.min(screen.width, screen.height) < 600;
 const FIT_FILL = matchMedia("(pointer: coarse), (max-height: 560px), (max-width: 760px)");
 function fitNeed(full) {
   const b = full.querySelector(".sim-board"); if (!b) return null;
