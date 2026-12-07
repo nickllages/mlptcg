@@ -707,7 +707,7 @@ function applyActs(g, e, op, refs) {
         else if (a.a === "cmod") sl.cmod += a.n;
         else if (a.a === "tok") putTok(g, r.s, sl, a.k, e.seat);
         else if (a.a === "untreat") removeTreat(g, r.s, sl, e.seat);
-        else if (a.a === "unwrap") unwrap(g, r.s, sl);
+        else if (a.a === "unwrap") e.ops.splice(e.i + 1, 0, ...askUnwrapOps(sl, "effect"));
         else if (a.a === "adornthis") {
           const d = detach(g, e.card.u); if (!d) continue;
           addItem(sl, d.card); log(g, e.seat, `${CN(d.card.id).name} adorned ${nm}.`);
@@ -800,13 +800,21 @@ function execOp(g, e, op) {
       return "wait";
     }
     case "tobottom": { const pile = P[op.deck]; if (pile.length) pile.unshift(pile.pop()); log(g, e.seat, "Put it on the bottom."); return "done"; }
-    case "unwrapone": { const r = op.ref === "last" && e.last && e.last.z === "adv" ? e.last : null; const f = r ? {s: r.s, sl: g.p[r.s].adv[r.col]} : slotByU(g, e.card.u) || (e.last && e.last.z === "adv" ? {s: e.last.s, sl: g.p[e.last.s].adv[e.last.col]} : null); if (f && f.sl) unwrap(g, f.s, f.sl); return "done"; }
+    case "unwrapone": { const r = op.ref === "last" && e.last && e.last.z === "adv" ? e.last : null; const f = r ? {s: r.s, sl: g.p[r.s].adv[r.col]} : slotByU(g, e.card.u) || (e.last && e.last.z === "adv" ? {s: e.last.s, sl: g.p[e.last.s].adv[e.last.col]} : null); if (f && f.sl) { const asks = askUnwrapOps(f.sl, "effect"); if (!asks.length) log(g, e.seat, `${CN(f.sl.c.id).name} has no Present to Unwrap.`); e.ops.splice(e.i + 1, 0, ...asks); } return "done"; }
+    case "askunwrap": {
+      if (op.grp && (e.grpDone || []).includes(op.grp)) return "done";
+      const f = slotByU(g, op.u); if (!f || !f.sl.tok || !f.sl.tok[op.k]) return "done";
+      g.pick = {kind: "unwrap", owner: f.s, u: op.u, k: op.k, why: op.why, grp: op.grp, label: `Unwrap ${op.k} on ${CN(f.sl.c.id).name}?`};
+      return "wait";
+    }
     case "selfmove": {
       const f = slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f) return "done";
       const empty = g.p[f.s].adv.map((x, i) => x ? -1 : i).filter(i => i >= 0);
       if (!empty.length) { log(g, e.seat, "No empty slot to move to."); return "done"; }
-      if (empty.length === 1) { e.ops.splice(e.i + 1, 0, {t: "moveto", col: empty[0]}); return "done"; }
-      e.ops[e.i] = {t: "choose", options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", col: i}]}))};
+      // Rainbow Dash's Present says "you can Move": staying put is allowed.
+      const opt = e.info && e.info.id && (CN(e.info.id) || {}).type === "token";
+      if (empty.length === 1 && !opt) { e.ops.splice(e.i + 1, 0, {t: "moveto", col: empty[0]}); return "done"; }
+      e.ops[e.i] = {t: "choose", options: empty.map(i => ({label: `Move to slot ${i + 1}`, text: "", ops: [{t: "moveto", col: i}]})).concat(opt ? [{label: "Stay where it is", text: "", ops: []}] : [])};
       g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), label: "Choose an empty slot"};
       return "wait";
     }
@@ -990,7 +998,7 @@ function pushTrig(g, seat, card, t, info) {
 function putTok(g, s, sl, k, by) {
   const nm = CN(sl.c.id).name;
   if (k === "Treat" && sl.tok.Treat) { log(g, by, `${nm} already has a Treat (only 1 per Character).`); return false; }
-  sl.tok[k] = 1; log(g, by, `Put a ${k} on ${nm}.`);
+  sl.tok[k] = isPresent(k) ? (sl.tok[k] || 0) + 1 : 1; log(g, by, `Put a ${k} on ${nm}.`);
   if (k === "Treat") fire(g, "treatput", {seat: s, u: sl.c.u});
   return true;
 }
@@ -1010,13 +1018,43 @@ function presentCard(k) {
 function unwrap(g, s, sl, k) {
   k = k || Object.keys(sl.tok).find(isPresent);
   if (!k) { log(g, s, `${CN(sl.c.id).name} has no Present to Unwrap.`); return false; }
-  delete sl.tok[k];
+  if (sl.tok[k] > 1) sl.tok[k]--; else delete sl.tok[k];
   log(g, s, `Unwrapped ${k} on ${CN(sl.c.id).name}.`);
   const tid = presentCard(k), t = tid && parse(tid).trig.find(x => x.ev === "present");
   const ops = t ? t.ops.slice() : [{t: "manual", text: `Resolve ${k}: ${tid ? txt(CN(tid)) : "see the token card"}`}];
   g.q.push({id: rid(), seat: s, card: {u: sl.c.u, id: sl.c.id}, kind: "trigger", ops, i: 0, subj: sl.c.u, info: {id: tid}});
   fire(g, "unwrap", {seat: s, u: sl.c.u});
   return true;
+}
+/* Unwrapping always asks first, in a Yes/No popup: at the beginning of your turn for each of your Presents
+   ("At the beginning of each turn, you can Unwrap this Present"), and when another card's effect Unwraps one
+   (with several Presents on that Character, you're asked about each until you say Yes to one). */
+function presentText(k) {
+  const id = presentCard(k), t = id ? (txt(CN(id)) || "").replace(/\s+/g, " ") : "";
+  const m = t.match(/When this Present is Unwrapped,\s*(.+)$/i), r = m ? m[1].trim() : t; return r.charAt(0).toUpperCase() + r.slice(1);
+}
+function askUnwrapOps(sl, why) {
+  const grp = why === "effect" ? rid() : null;
+  return Object.keys(sl.tok || {}).filter(isPresent).flatMap(k => Array(why === "start" ? Math.max(1, sl.tok[k] | 0) : 1).fill(0).map(() => ({t: "askunwrap", u: sl.c.u, k, why, grp})));
+}
+function presentsAtStart(g, seat) {
+  const P = g.p[seat]; if (P.empty) return;
+  const ops = P.adv.filter(Boolean).flatMap(sl => askUnwrapOps(sl, "start"));
+  if (!ops.length) return;
+  const sl = P.adv.find(x => x && hasTok(x, "Present"));
+  g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "presents", ops, i: 0});
+}
+function answerUnwrap(g, yes) {
+  const pk = g.pick, e = g.q[0]; if (!pk || pk.kind !== "unwrap" || !e) return "There's no Present waiting to be unwrapped.";
+  g.pick = null; e.i++;
+  const f = slotByU(g, pk.u);
+  if (yes && f && f.sl.tok[pk.k]) {
+    // The Present's effect (and anything reacting to it) resolves right away, before the next question.
+    const n = g.q.length; unwrap(g, f.s, f.sl, pk.k); g.q.unshift(...g.q.splice(n));
+    if (pk.grp) (e.grpDone = e.grpDone || []).push(pk.grp);
+  } else if (f) log(g, pk.owner, `Kept ${pk.k} on ${CN(f.sl.c.id).name} wrapped.`);
+  runQueue(g);
+  return null;
 }
 function movedSlot(g, s, sl) { sl.moved = g.turn; fire(g, "move", {seat: s, u: sl.c.u}); }
 function swapSlots(g, s, a, b) {
@@ -1110,6 +1148,32 @@ function eventNeeds(g, seat, card) {
   const cand = candidates(g, e, op).filter(r => !(r.z === "hand" && r.u === card.u));
   return cand.length ? null : `${CN(card.id).name} can't be played: there's no legal target (${op.label || "nothing to choose"}).`;
 }
+/* A Scene's [Explore] can't be used when it would do nothing: its first choice needs a legal target
+   (with "choose one" effects, at least one of the options must have one). */
+function firstPickOk(g, e, ops) {
+  const op = (ops || []).find(o => ["pick", "choose", "manual"].includes(o.t));
+  if (!op || op.t === "manual") return true;
+  if (op.t === "choose") return op.options.some(o => firstPickOk(g, e, o.ops));
+  return !!(op.upto || op.optional || op.paid) || candidates(g, e, op).length > 0;
+}
+function exploreNeeds(g, seat, card) {
+  const ops = parse(card.id).explore || [];
+  if (!ops.length) return `${CN(card.id).name} has no [Explore] effect.`;
+  if (card.f) return `${CN(card.id).name} is face-down: its [Explore] has already been used.`;
+  return firstPickOk(g, {seat, card: {u: card.u, id: card.id}}, ops) ? null
+    : `${CN(card.id).name}'s [Explore] would do nothing: there's no legal target (${firstLabel(ops) || "nothing to choose"}).`;
+}
+function firstLabel(ops) {
+  const op = (ops || []).find(o => o.t === "pick" || o.t === "choose");
+  return !op ? "" : op.t === "pick" ? op.label : firstLabel(op.options[0].ops);
+}
+function useExplore(g, u) {
+  const l = locate(g, u); if (!l || l.z !== "scenes") return "Pick one of your Scenes.";
+  if (busy(g)) return BUSY_MSG;
+  const why = exploreNeeds(g, l.s, l.card); if (why) return why;
+  l.card.f = true; log(g, l.s, `Used [Explore] on ${CN(l.card.id).name}.`); queue(g, l.s, l.card, "explore");
+  return null;
+}
 /* Play a card from hand. target = column for Characters/Items. Returns an error string or null. */
 // Nothing else can be played while an ability or effect is still resolving (or another card is being paid for).
 const BUSY_MSG = "Finish the effect that's resolving first.";
@@ -1177,7 +1241,7 @@ function abilBlock(g, seat, col, kind) {
   const disc = ops.find(o => o.t === "pick" && o.zone === "hand" && o.acts.some(a => a.a === "discard") && o.must);
   const need = disc ? disc.n : kind === "dact" ? 1 : 0;
   if (g.p[seat].hand.length < need) return `You need ${need} card${need === 1 ? "" : "s"} in hand to discard for that ability.`;
-  if (ops.some(o => o.t === "unwrapone" || o.t === "unwrap") && !hasTok(sl, "Present")) return `${CN(sl.c.id).name} has no Present to unwrap.`;
+  if (ops.some(o => o.t === "unwrapone" && o.ref === "self") && !hasTok(sl, "Present")) return `${CN(sl.c.id).name} has no Present to unwrap.`;
   if (ops.some(o => o.t === "selfmove") && !g.p[seat].adv.some(x => !x)) return "There's no empty slot in your Adventure Area to move to.";
   if (ops.some(o => o.t === "planrest") && !g.p[seat].plans.some(Boolean)) return "You have no Plan to move to the Retirement Area.";
   // The effect itself: if it starts by choosing a target and there's none, there's nothing to use it on.
@@ -1207,6 +1271,7 @@ function beginTurn(g, seat) {
   if (g.turn !== 1) { draw(g, seat, 1); if (g.winner != null) return; }
   addScene(g, seat, false);
   g.phase = "main";
+  presentsAtStart(g, seat);
 }
 function endTurn(g) {
   const P = g.p[g.active];
@@ -1665,7 +1730,7 @@ function slotHtml(seat, col) {
     inner = cardHtml(sl.c, seat, {tap: sl.tapped, drag: true, ref: rk, cls: pk.has(rk) ? (ch.has(rk) ? "sel" : "") : ""})
       + `<span class="ins ${v > base ? "up" : v < base ? "down" : ""}" title="Inspiration">${v}</span>`
       + itemsOf(sl).map((it, ii, all) => { const ir = `item:${seat}:${it.u}`; return `<div class="itm" style="--ii:${ii - (all.length - 1) / 2}" title="${esc(CN(sl.c.id).name)} is Adorned with ${esc(CN(it.id).name)}">${cardHtml(it, seat, {cls: (pk.has(ir) ? (ch.has(ir) ? "sel" : "drop-ok") : ""), drag: true, ref: ir})}</div>`; }).join("")
-      + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
+      + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}${sl.tok[t] > 1 ? ` ×${sl.tok[t]}` : ""}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
       + (() => { if (!canAct(seat) || g.winner != null || g.active !== seat) return "";
@@ -1797,6 +1862,7 @@ function dockHtml(me, extra) {
     return `<div class="pdock">${extra}<button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End turn" : "Contact<small>▸</small>"}</button></div>`;
   }
   const body = promptHtml(me), quiet = !/<button/.test(body);
+  if (!body) return extra ? `<div class="pdock">${extra}</div>` : "";
   if (!quiet && DOCK_MIN === dockKey(g)) return `<div class="pdock">${extra}<button class="pnext show" data-do="dockmin" title="Show what to do next">Show<small>▴</small></button></div>`;
   return `<div class="pdock">${extra}<div class="pbox ${quiet ? "quiet" : ""} ${g.ex && g.ex.cur ? "exbox" : ""}">${quiet ? "" : `<button class="pd-min" data-do="dockmin" aria-label="Tuck this away" title="Tuck away">▾</button>`}${body}</div></div>`;
 }
@@ -1897,6 +1963,7 @@ function promptHtml(me) {
     const pk = g.pick;
     if (!canAct(pk.owner)) return `<h4>Effect</h4><p style="margin:0">Waiting for ${esc(nameOf(pk.owner))}: ${esc(pk.label || "")}</p>`;
     if (pk.kind === "choose") return `<h4>Choose one · ${esc(CN((g.q[0] || {card: {id: ""}}).card.id).name || "")}</h4><div style="display:flex;flex-direction:column;gap:6px">${pk.options.map((o, i) => `<button class="sbtn" style="text-align:left;white-space:normal" data-choose="${i}"><b>${esc(o.label)}</b><br><span style="font-weight:400;font-size:12px">${esc(o.text)}</span></button>`).join("")}</div>`;
+    if (pk.kind === "unwrap") return ""; // asked in its own popup (unwrapHtml)
     if (pk.kind === "manual") return `<h4>Resolve by hand · ${esc(CN(pk.card.id).name)}</h4><p style="margin:0 0 8px;font-size:13px">${esc(pk.text)}</p><p style="margin:0 0 8px;font-size:12px;opacity:.75">Use drag and drop and the Selected card / Tools buttons to do this, then press Done.</p><button class="sbtn go" data-do="manualdone">Done</button>`;
     if (pk.kind === "lookplan") {
       const P = g.p[pk.side], left = pk.idx.filter(i => !pk.chosen.includes(i));
@@ -1935,6 +2002,12 @@ const mullHere = g => g.phase === "mulligan" && !decideAnim(g) && g.winner == nu
 function mullHtml() {
   const g = G; if (!mullHere(g)) return "";
   return `<div class="decide mullbox" role="dialog" aria-label="Opening hand"><h3>${esc(nameOf(mullSeat(g)))}: opening hand</h3><p>Keep these 5, or put them on the bottom and draw 5 new ones (only once).</p><div class="acts"><button class="sbtn go bigbtn" data-do="keep">Keep hand</button><button class="sbtn bigbtn" data-do="mull">Mulligan</button></div></div>`;
+}
+function unwrapHtml() {
+  const g = G, pk = g.pick; if (!pk || pk.kind !== "unwrap" || !canAct(pk.owner)) return "";
+  const f = slotByU(g, pk.u), src = (g.q[0] || {card: {id: ""}}).card.id;
+  const why = pk.why === "start" ? "Beginning of your turn" : `${esc(CN(src).name || "An effect")} Unwraps a Present`;
+  return `<div class="decide unwrapbox" role="dialog" aria-label="Unwrap a Present"><h3>Unwrap ${esc(pk.k)}?</h3><p class="uw-why">${why}${f ? ` · on ${esc(CN(f.sl.c.id).name)}` : ""}</p><p>${esc(presentText(pk.k))}</p><div class="acts"><button class="sbtn go bigbtn" data-do="unwrapyes">Yes</button><button class="sbtn bigbtn" data-do="unwrapno">No</button></div></div>`;
 }
 function decideHtml() {
   const g = G, d = g.decide; if (!d) return "";
@@ -1998,7 +2071,7 @@ function selActions() {
     if ("dact" in why) main.push(b("dactab", "Use [Discard] ability", !!why.dact, "go bigbtn"));
     const firstWhy = Object.values(why).find(Boolean);
     if (main.length && firstWhy && Object.values(why).every(Boolean)) hint = firstWhy;
-    if (hasTok(L.slot, "Present")) main.push(b("unwrap", "Unwrap Present", g.phase === "over" || !!g.pick, "go bigbtn"));
+    if (hasTok(L.slot, "Present") && freeOk()) more.push(b("unwrap", "Unwrap Present", g.phase === "over" || !!g.pick, "go bigbtn"));
     if (!main.length && freeOk()) hint = "Tap an empty slot on your side to move this Character.";
     more.push(b("plus", "+1 Insp"), b("minus", "−1 Insp"), b("treat", L.slot.tok.Treat ? "Remove Treat" : "Add Treat"), b("tap", L.slot.tapped ? "Untap" : "Tap"),
       b("left", "Move ◀"), b("right", "Move ▶"), b("hand", "Return to hand"), b("retire", "Retire"));
@@ -2057,6 +2130,7 @@ function boardHtml() {
       ${clashHtml(me)}
       ${decideHtml()}
       ${mullHtml()}
+      ${unwrapHtml()}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
     <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
@@ -2493,7 +2567,7 @@ function openSettings() {
 /* ================= Interaction ================= */
 function pickModal(title, cards, owner, actions, after) {
   const g = G;
-  openModal(`<h2 style="font-size:18px;margin-bottom:8px">${esc(title)}</h2><div class="pickgrid">${cards.length ? cards.map(c => `<div class="pk">${art(c.id)}<small title="${esc(CN(c.id).name)}">${esc(CN(c.id).name)}</small><div class="acts">${actions.map(a => `<button class="btn" data-pa="${a.k}" data-u="${esc(c.u)}">${esc(a.label)}</button>`).join("")}</div></div>`).join("") : `<p class="muted">Nothing here.</p>`}</div><div class="btnrow" style="margin-top:10px;justify-content:flex-end"><button class="btn primary" data-close>Done</button></div>`);
+  openModal(`<h2 style="font-size:18px;margin-bottom:8px">${esc(title)}</h2><div class="pickgrid">${cards.length ? cards.map(c => `<div class="pk">${art(c.id)}<small title="${esc(CN(c.id).name)}">${esc(CN(c.id).name)}</small><div class="acts">${actions.filter(a => !a.ok || a.ok(c)).map(a => `<button class="btn" data-pa="${a.k}" data-u="${esc(c.u)}">${esc(a.label)}</button>`).join("")}</div></div>`).join("") : `<p class="muted">Nothing here.</p>`}</div><div class="btnrow" style="margin-top:10px;justify-content:flex-end"><button class="btn primary" data-close>Done</button></div>`);
   $(".modal .box").addEventListener("click", e => {
     const b = e.target.closest("[data-pa]"); if (!b) return;
     const a = actions.find(x => x.k === b.dataset.pa); const u = b.dataset.u;
@@ -2589,10 +2663,10 @@ function onSel(a) {
     left: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col - 1; if (to < 0 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; movedSlot(gg, l.s, P.adv[to]); },
     right: gg => { const l = locate(gg, u), P = gg.p[l.s]; const to = l.col + 1; if (to > 2 || P.adv[to]) return "No empty slot on that side."; P.adv[to] = P.adv[l.col]; P.adv[l.col] = null; movedSlot(gg, l.s, P.adv[to]); },
     tapab: gg => tapAbility(gg, L.s, L.col, "tap"), actab: gg => tapAbility(gg, L.s, L.col, "act"), dactab: gg => tapAbility(gg, L.s, L.col, "dact"),
-    explore: gg => { const l = locate(gg, u); l.card.f = true; log(gg, l.s, `Used [Explore] on ${CN(l.card.id).name}.`); queue(gg, l.s, l.card, "explore"); },
+    explore: gg => useExplore(gg, u),
     toadv: gg => { const P = gg.p[L.s], col = P.adv.findIndex(x => !x); if (col < 0) return "All slots are full."; const d = detach(gg, u); P.adv[col] = newSlot(d.card); }
   };
-  if (!["play", "tapab", "actab", "dactab", "explore", "unwrap"].includes(a) && !freeOk()) { toast(FREE_MSG); return; }
+  if (!["play", "tapab", "actab", "dactab", "explore"].includes(a) && !freeOk()) { toast(FREE_MSG); return; }
   if (map[a]) { if (["rest", "hand", "retire", "plan", "top", "bottom", "toadv", "play"].includes(a)) SEL = null; commit(map[a]); }
 }
 function onTool(t) {
@@ -2637,6 +2711,8 @@ function onDo(a) {
     G = setupGame(d, [g.p[0].name, g.p[1].name], g.goldfish ? {first: 0, goldfish: true} : nextGameOpts(g)); if (G.goldfish) G.p[1].mull = false; HIST = []; afterChange(); return;
   }
   const m = {
+    unwrapyes: gg => gg.pick && gg.pick.kind === "unwrap" && !canAct(gg.pick.owner) ? "Waiting for your rival." : answerUnwrap(gg, true),
+    unwrapno: gg => gg.pick && gg.pick.kind === "unwrap" && !canAct(gg.pick.owner) ? "Waiting for your rival." : answerUnwrap(gg, false),
     keep: gg => mulligan(gg, gg.p[gg.first].mull == null ? gg.first : other(gg.first), false),
     mull: gg => mulligan(gg, gg.p[gg.first].mull == null ? gg.first : other(gg.first), true),
     toexchange: gg => startExchange(gg),
@@ -2796,7 +2872,13 @@ document.addEventListener("click", e => {
   const dob = e.target.closest("[data-do]"); if (dob) { onDo(dob.dataset.do); return; }
   const lc = e.target.closest("[data-logcard]"); if (lc) { showLogCard(lc.dataset.logcard); return; }
   const chip = e.target.closest("[data-scenes]");
-  if (chip) { const s = +chip.dataset.scenes; pickModal(`${G.p[s].name}'s Scenes`, G.p[s].scenes.slice(), s, []); return; }
+  if (chip) {
+    const s = +chip.dataset.scenes;
+    // On phones the Scenes live behind this chip, so their [Explore] is offered here too.
+    const acts = canAct(s) ? [{k: "explore", label: "Use [Explore]", ok: c => !c.f && parse(c.id).explore.length > 0, fn: (gg, u) => { closeLayer(); return useExplore(gg, u); }}] : [];
+    pickModal(`${G.p[s].name}'s Scenes`, G.p[s].scenes.slice(), s, acts);
+    return;
+  }
   const sb = e.target.closest("[data-sel]"); if (sb) { PEEK = null; onSel(sb.dataset.sel); return; }
   const tb = e.target.closest("[data-tool]"); if (tb) { onTool(tb.dataset.tool); return; }
   const ab = e.target.closest("[data-abil]");
@@ -2959,7 +3041,7 @@ window.HDLSim = {
   tutorial() { SHOWN = true; startTutorial(null, true); },
   _state: () => G, _parse: parse, _commit: commit,
   _tut: () => TUT, _tutDone: tutDone,
-  _t: {setupGame, mulligan, playCard, queue, runQueue, finishPick, resolvePick, retireSlot, disruptPlan, advanceStory, tapAbility, settle, newSlot, mkCard, inspOf, costOf, candidates, matches, countIn, onlyUseOk, setWinner, nextGameOpts, decideAct, revOk, flipBoost, boostFits, eventNeeds, colFor, fire, endTurn, abilBlock, abilOps, putTok, hasTok, setG: g => { G = g; }}
+  _t: {answerUnwrap, beginTurn, useExplore, exploreNeeds, setupGame, mulligan, playCard, queue, runQueue, finishPick, resolvePick, retireSlot, disruptPlan, advanceStory, tapAbility, settle, newSlot, mkCard, inspOf, costOf, candidates, matches, countIn, onlyUseOk, setWinner, nextGameOpts, decideAct, revOk, flipBoost, boostFits, eventNeeds, colFor, fire, endTurn, abilBlock, abilOps, putTok, hasTok, setG: g => { G = g; }}
 };
 loadCustom().then(() => { if (SHOWN) render(); });
 if (location.hash === "#play") window.HDLSim.show();

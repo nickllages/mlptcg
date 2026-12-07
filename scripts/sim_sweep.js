@@ -40,6 +40,7 @@ window.runSweep = function () {
       else if (pk.kind === "lookplan") { pk.chosen = pk.idx.slice(0, pk.n); T.finishPick(g); }
       else if (pk.kind === "removeplan") { for (const ix of pk.idx.slice(0, pk.n)) T.disruptPlan(g, pk.owner, ix, true); T.finishPick(g); }
       else if (pk.kind === "manual") { rec.manual.push(pk.text); T.finishPick(g); }
+      else if (pk.kind === "unwrap") T.answerUnwrap(g, true);
       else { rec.err.push("unknown pick " + pk.kind); g.pick = null; break; }
     }
     if (g.q.length) rec.err.push("queue left " + g.q.length);

@@ -780,3 +780,7 @@ details.logbox .log{margin-top:7px}
 .sim-side .boostrow > .undoboost,.boostrow > .undoboost{display:block;flex:0 1 auto;width:auto;margin-top:0;white-space:normal;line-height:1.2}
 /* Several Items on one Character fan out behind it */
 .slot .itm{margin-left:calc(var(--ii, 0) * 18px)}
+.decide.unwrapbox p{margin:0;max-width:40ch;line-height:1.35}
+.decide.unwrapbox .uw-why{font-size:13px;opacity:.75}
+.decide.unwrapbox .acts{display:flex;gap:10px;margin-top:6px}
+.decide.unwrapbox .acts .sbtn{min-width:110px;font-size:16px;padding:12px 18px}
