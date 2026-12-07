@@ -1,6 +1,6 @@
 # Publishing MLPTCG on Google Play and the App Store
 
-The mobile apps are the full web app bundled inside a native shell (Capacitor 9), so everything works offline: card database with prices, consensus, top decks, deck builder and the simulator. Tapping **Connect to your server** (on the banner) links the app to the MLPTCG server on your PC for accounts, collections, the assistant and online games.
+The mobile apps are the full web app bundled inside a native shell (Capacitor 9), so everything works offline: card database with prices, consensus, top decks, deck builder and the simulator. Tapping **Connect to your server** (on the banner) links the app to the MLPTCG server on your PC for accounts, collections and online games.
 
 App ID / bundle ID: `io.github.nickllages.mlptcg` · Name: **MLPTCG** · Version 1.0 (1)
 

@@ -8,11 +8,10 @@
 // Before that it looks for older copies of MLPTCG on this PC (also from when it was called "Harmony Deck Lab"),
 // stops them and removes their program files and shortcuts. Their data (db\, config.json) moves into the new install
 // when it has none; git clones (developer copies) are never touched. See OldVersions below.
-// The optional AI assistant is installed by MLPTCG itself on first start (server/ai_setup.py), with a progress bar.
 //
 // Build with the C# compiler that ships with Windows (no downloads): python scripts/build_installer.py
 //
-// Silent install (no window):  MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1] [/ai=qwen3:8b|qwen3:4b]
+// Silent install (no window):  MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1]
 // Exit code 0 on success. Setting MLPTCG_SETUP_TEST=1 puts shortcuts in %TEMP%\mlptcg-setup-test and uses a separate
 // Installed-apps entry, so a test install doesn't touch the real ones; it then looks for older copies only in the
 // folders listed in MLPTCG_SETUP_TEST_SEARCH (separated by ;) and in the test shortcut folders.
@@ -154,9 +153,8 @@ class SetupForm : Form
 {
     FlowLayoutPanel options, progress, done;
     TextBox dirBox;
-    CheckBox desktop, startup, ai, launch;
-    RadioButton ai8, ai4;
-    Label aiNote, status, detail, doneText;
+    CheckBox desktop, startup, launch;
+    Label status, detail, doneText;
     ProgressBar bar;
     Button installBtn, cancelBtn, finishBtn;
     string installDir;
@@ -166,7 +164,7 @@ class SetupForm : Form
 
     public static int Silent(string[] args)
     {
-        string dir = Setup.DefaultDir(), model = null;
+        string dir = Setup.DefaultDir();
         bool wantDesktop = true, wantStartup = false;
         foreach (string a in args)
         {
@@ -176,12 +174,11 @@ class SetupForm : Form
             if (k == "/dir") dir = Path.GetFullPath(Environment.ExpandEnvironmentVariables(v));
             else if (k == "/desktop") wantDesktop = v != "0";
             else if (k == "/startup") wantStartup = v == "1";
-            else if (k == "/ai" && (v == "qwen3:8b" || v == "qwen3:4b")) model = v;
         }
         SetupForm f = new SetupForm();  // never shown: Ui() does nothing without a window
         Directory.CreateDirectory(dir);
         f.installDir = dir;
-        f.Install(dir, wantDesktop, wantStartup, model);
+        f.Install(dir, wantDesktop, wantStartup);
         if (f.error != null) { Console.Error.WriteLine(f.error); return 1; }
         // Silent installs note what they did about older versions next to the app (setup.log), for support and tests.
         try { File.WriteAllText(Path.Combine(dir, "setup.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " installed\r\n" + string.Join("\r\n", f.Result.ToArray()) + "\r\n"); } catch { }
@@ -301,29 +298,6 @@ class SetupForm : Form
         startup = Check(options, "Start MLPTCG in the background when Windows starts", false);
         Text_(options, "So phones and friends on your Wi-Fi can connect any time.", 8.5F, false, Color.DimGray, 18).Margin = new Padding(18, 0, 0, 4);
 
-        ai = Check(options, "Add the AI deck assistant (optional; you can also add it later from the app)", false);
-        ai.Margin = new Padding(0, 10, 0, 2);
-        ai8 = new RadioButton();
-        ai4 = new RadioButton();
-        ulong ram = 0;
-        try { ram = new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory; } catch { }
-        double gb = ram / 1073741824.0;
-        ai8.Text = "Qwen3 8B: best answers. About 7 GB to download; needs 16 GB of memory";
-        ai4.Text = "Qwen3 4B: lighter. About 4.5 GB to download; works with 8 GB of memory";
-        foreach (RadioButton r in new RadioButton[] { ai8, ai4 })
-        {
-            r.AutoSize = true;
-            r.MaximumSize = new Size(W - 24, 0);
-            r.Margin = new Padding(24, 2, 0, 2);
-            r.Enabled = false;
-            options.Controls.Add(r);
-        }
-        if (gb >= 15) ai8.Checked = true; else ai4.Checked = true;
-        string mem = gb > 0 ? "This PC has " + Math.Round(gb) + " GB of memory. " : "";
-        aiNote = Text_(options, mem + "It installs Ollama from ollama.com (checked for its digital signature) and the model, then runs privately on this PC. MLPTCG shows the progress when it opens.", 8.5F, false, Color.DimGray, 24);
-        aiNote.Enabled = false;
-        ai.CheckedChanged += delegate { ai8.Enabled = ai4.Enabled = aiNote.Enabled = ai.Checked; };
-
         FlowLayoutPanel buttons = new FlowLayoutPanel();
         buttons.AutoSize = true;
         buttons.FlowDirection = FlowDirection.RightToLeft;
@@ -405,25 +379,13 @@ class SetupForm : Form
             MessageBox.Show(this, "Setup can't write to that folder. Pick a folder in your user profile, such as the one suggested.", "MLPTCG Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (ai.Checked)
-        {
-            try
-            {
-                long free = new DriveInfo(Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))).AvailableFreeSpace;
-                long need = (ai8.Checked ? 8L : 5L) * 1073741824L;
-                if (free < need && MessageBox.Show(this, "The AI assistant needs about " + (need / 1073741824L) + " GB of free space on your system drive, and it has " + (free / 1073741824L) + " GB. Install anyway?",
-                    "MLPTCG Setup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            }
-            catch { }
-        }
         installDir = dir;
         options.Visible = false;
         progress.Visible = true;
         AcceptButton = null;
         working = true;
         bool wantDesktop = desktop.Checked, wantStartup = startup.Checked;
-        string model = ai.Checked ? (ai8.Checked ? "qwen3:8b" : "qwen3:4b") : null;
-        Thread t = new Thread(delegate() { Install(dir, wantDesktop, wantStartup, model); });
+        Thread t = new Thread(delegate() { Install(dir, wantDesktop, wantStartup); });
         t.IsBackground = true;
         t.Start();
     }
@@ -439,7 +401,7 @@ class SetupForm : Form
         });
     }
 
-    void Install(string dir, bool wantDesktop, bool wantStartup, string model)
+    void Install(string dir, bool wantDesktop, bool wantStartup)
     {
         string tmp = Path.Combine(Path.GetTempPath(), "mlptcg-setup-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         try
@@ -490,18 +452,7 @@ class SetupForm : Form
             OldVersions.TidyShortcuts(dir);
             OldVersions.RemoveOldAppWindow();
 
-            // 3. Settings
-            if (model != null)
-            {
-                string cfgPath = Path.Combine(dir, "config.json");
-                JavaScriptSerializer js = new JavaScriptSerializer();
-                Dictionary<string, object> cfg = File.Exists(cfgPath) ? js.Deserialize<Dictionary<string, object>>(File.ReadAllText(cfgPath)) : new Dictionary<string, object>();
-                cfg["setup_ai"] = model;
-                cfg["model"] = model;
-                File.WriteAllText(cfgPath, js.Serialize(cfg));
-            }
-
-            // 4. Shortcuts
+            // 3. Shortcuts
             Step("Adding shortcuts…", -1);
             string vbs = Path.Combine(dir, "MLPTCG.vbs");
             string desc = "MLPTCG: My Little Pony TCG deck builder and simulator";
@@ -511,7 +462,7 @@ class SetupForm : Form
             string boot = Path.Combine(Setup.StartupDir(), "MLPTCG (background).lnk");
             if (wantStartup) Setup.Shortcut(boot, vbs, "background", dir, "Starts MLPTCG's server in the background"); else Setup.DeleteQuietly(boot);
 
-            // 5. Installed apps entry and uninstaller
+            // 4. Installed apps entry and uninstaller
             string me = Application.ExecutablePath, un = Path.Combine(dir, Setup.UninstallerName);
             if (!me.Equals(un, StringComparison.OrdinalIgnoreCase)) File.Copy(me, un, true);
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Setup.UninstallKey))
@@ -530,7 +481,6 @@ class SetupForm : Form
 
             working = false;
             string msg = "Open it any time from the Start Menu" + (wantDesktop ? " or the Desktop" : "") + ". It updates itself, and you can sign in with the same account as on the website and your phone.";
-            if (model != null) msg += "\n\nThe AI assistant starts downloading when MLPTCG opens; the app shows its progress. Keep MLPTCG open until it finishes.";
             msg += "\n\nIf Windows asks whether to let Python through the firewall, allow it on private networks so phones on your Wi-Fi can connect.";
             if (report.Count > 0) msg += "\n\nOlder versions found on this PC:\n" + string.Join("\n", report.ToArray());
             Result = report;
@@ -985,8 +935,7 @@ static class Uninstaller
         // The app window's browser profile (see launch.ps1).
         try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MLPTCG", "AppWindow"), true); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree(Setup.UninstallKey, false); } catch { }
-        if (!silent) MessageBox.Show("MLPTCG was removed." + (keepData ? "\n\nYour old local data is still in " + dir + "." : "") +
-            "\n\nIf you added the AI assistant, Ollama is a separate program: remove it from Installed apps if you like.",
+        if (!silent) MessageBox.Show("MLPTCG was removed." + (keepData ? "\n\nYour old local data is still in " + dir + "." : ""),
             "MLPTCG", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

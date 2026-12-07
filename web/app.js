@@ -127,26 +127,19 @@ const USED = new Map();
 for (const d of DECKS) for (const zm of [d.mainM, d.sceneM, d.storyM]) for (const k of zm.keys()) USED.set(k, (USED.get(k) || 0) + 1);
 
 /* ================= Server, account and collection ================= */
-const S = {online: false, me: null, own: {}, decks: lsGet("hdl-local-decks", []), ai: null, invite: null};
+const S = {online: false, me: null, own: {}, decks: lsGet("hdl-local-decks", []), invite: null};
 const STATIC_SITE = /\.github\.io$/i.test(location.hostname);
 /* Server address: empty = same place the page came from (the PC app). The phone apps and the online edition
    can point at an MLPTCG server on your Wi-Fi or Tailscale; they then sign in with a token instead of a cookie. */
 const IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-// Phones (the phone apps, and the website opened on a phone) have no deck assistant: it only runs in the Windows app.
-// Everything about it is left out there: the Assistant page and menu entry, the builder's assistant window and button.
-const NO_AI = IS_NATIVE || matchMedia("(pointer: coarse) and (max-width: 820px)").matches;
-if (NO_AI) {
-  document.documentElement.classList.add("no-ai");
-  const mi = document.querySelector('.menu .mi[data-views="builder assistant"]');
-  if (mi) { mi.dataset.views = "builder"; mi.innerHTML = `<a class="mbtn" href="#builder" data-view="builder">Build</a>`; }
-  const os = document.getElementById("o-sub"); if (os) os.textContent = "Track which cards you own. The builder and the Top Decks list use it to show what you can build and what to swap.";
-}
+// The deck assistant was removed: clear the chat and deck plan it kept on this device.
+for (const k of ["hdl-chat", "hdl-coach", "hdl-coach-collapsed"]) { try { localStorage.removeItem(k); } catch {} }
 const apiBase = () => { const s = lsGet("hdl-server", ""); return s ? s.replace(/\/?$/, "/") : ""; };
 const authHeaders = () => { const t = apiBase() ? lsGet("hdl-token", "") : ""; return t ? {"Authorization": "Bearer " + t} : {}; };
 async function api(method, path, body) {
-  // Cloud accounts: account requests go to Supabase (cloud.js); everything else (AI, tools) still goes to a server.
+  // Cloud accounts: account requests go to Supabase (cloud.js); everything else (tools) still goes to a server.
   if (S.cloud && path !== "/status") { const r = await MLPCloud.handle(method, path, body); if (r !== undefined) return r; }
-  if (S.cloud && S.me && (path === "/chat" || path.startsWith("/tool/"))) body = Object.assign({}, body, {owned: S.own});
+  if (S.cloud && S.me && path.startsWith("/tool/")) body = Object.assign({}, body, {owned: S.own});
   const base = apiBase();
   const r = await fetch(base + "api" + path, {method, credentials: base ? "omit" : "same-origin", headers: Object.assign(body ? {"Content-Type": "application/json"} : {}, authHeaders()), body: body ? JSON.stringify(body) : undefined});
   let j = {}; try { j = await r.json(); } catch {}
@@ -161,13 +154,12 @@ function ownershipOf(d) {
   return need ? have / need : 0;
 }
 async function refreshAccount() {
-  // S.server: an MLPTCG server answers (AI assistant, updates). S.online: accounts are available, from the cloud
+  // S.server: an MLPTCG server answers (replacement finder, updates). S.online: accounts are available, from the cloud
   // (cloud.js) when it's set up, otherwise from the server's own database.
   S.cloud = !!(window.MLPCloud && MLPCloud.on());
   let st = null;
   if (!(STATIC_SITE && !apiBase())) { try { st = await api("GET", "/status"); } catch {} }  // the website has no server unless you connect one
-  S.server = !!st; S.ai = st ? st.ai : null; S.lan = st ? st.lan || [] : []; S.canSetupAI = !!(st && st.can_setup_ai);
-  if (st && st.ai_setup_busy && S.canSetupAI && !S.aiShown) { S.aiShown = true; setTimeout(showAISetup, 600); }  // started by the installer
+  S.server = !!st; S.lan = st ? st.lan || [] : [];
   if (st && st.update && st.update.ready && !IS_NATIVE && !$("#ota-bar"))
     updateBar(st.update.error || "A new version of MLPTCG has been downloaded. It installs the next time you open MLPTCG (close it and open it again).");
   try {
@@ -182,7 +174,7 @@ async function refreshAccount() {
   S.meKnown = true; applyPalette(PALETTE); if ($("#v-settings") && !$("#v-settings").hidden) renderSettings();  // Spike's palette depends on the account
   $("#offline").hidden = S.online;
   if (!S.online && (STATIC_SITE || IS_NATIVE)) {
-    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, join a public room or open your own. Accounts, collections${NO_AI ? "" : " and the AI assistant"} need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
+    $("#offline").innerHTML = `${IS_NATIVE ? "The card database, consensus, top decks, deck builder and solo play work right here on your phone, and decks save on this device." : "This is the online edition of MLPTCG. The card database, consensus, top decks, deck builder and solo play all work here, and decks save in this browser."} Online play works here too: in Play, join a public room or open your own. Accounts and collections need an MLPTCG server running on a PC. <button class="btn small" id="connect-btn" style="margin-left:6px">${apiBase() ? "Change server" : "Connect to your server"}</button>`;
     $("#connect-btn").onclick = showConnect;
   }
   $$("[data-auth]").forEach(el => el.hidden = !S.me);
@@ -710,7 +702,6 @@ $("#b-open").addEventListener("change", e => { const d = S.decks.find(x => x.id 
 $("#b-new").addEventListener("click", () => { B = blankDeck(); saveDraft(); renderBuilder(); toast("Started a new deck"); });
 $("#b-save").addEventListener("click", saveDeck);
 $("#b-copy").addEventListener("click", () => copyText(deckText(B.name, B.mc, zonesToMaps(B)), "Decklist copied"));
-$("#b-ask").addEventListener("click", () => { location.hash = "assistant"; setTimeout(() => sendChat(S.me ? "Check my open deck and suggest improvements, and replacements for cards I don't own." : "Check my open deck and suggest improvements."), 50); });
 function parseList(text) {
   const d = {name: "Imported deck", mc: null, main: {}, scene: {}, story: {}}; let n = 0; const miss = [];
   const lines = text.split(/\n/);
@@ -772,161 +763,6 @@ $("#o-import").addEventListener("click", () => {
     const set = {}; for (const [k, q] of Object.entries(d.all || {})) set[k] = mode === "add" ? (S.own[k] || 0) + q : q;
     try { const r = await api("PUT", "/collection", {set, replace: mode === "replace"}); S.own = r.collection; closeLayer(); renderCollection(); toast(`Imported ${Object.keys(set).length} cards`); } catch (e) { toast(e.message); }
   };
-});
-
-/* ================= Assistant ================= */
-let CHAT = lsGet("hdl-chat", []);
-function mdLite(s) {
-  let h = esc(s);
-  h = h.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  h = h.replace(/\[deck:([A-Za-z0-9_-]+)\]/g, (m, id) => `<span class="dlink" data-deck="${id}">open deck</span>`);
-  h = h.replace(/\[\[coach\]\]/g, `<a class="btn small primary" href="#builder" style="margin-top:6px">Build it with me in the Deck Builder →</a>`);
-  h = h.replace(/(※?(?:[A-Z]{2}\d{2}[A-Z]?-[A-Z]+\d+[A-Z]?|PR\d{2,}))/g, (m, id) => C[key(id)] ? `<span class="cid" data-card="${esc(key(id))}">${m}</span>` : m);
-  const lines = h.split(/\n/); let out = "", inList = false;
-  for (const ln of lines) {
-    const li = ln.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
-    if (li) { if (!inList) { out += "<ul>"; inList = true; } out += `<li>${li[1]}</li>`; }
-    else { if (inList) { out += "</ul>"; inList = false; } if (ln.trim()) out += `<p style="margin:4px 0">${ln.replace(/^#+\s*/, "")}</p>`; }
-  }
-  if (inList) out += "</ul>";
-  return out;
-}
-function renderChat(typing) {
-  const log = $("#a-log");
-  if (!CHAT.length) {
-    log.innerHTML = `<div class="msg bot"><p style="margin:0">Hi! I can find cards that fit a criteria, find decks built around a strategy, and suggest replacements for cards you don't own. ${S.me ? "I can see your collection." : "Sign in so I can use your collection."}</p></div>`;
-  } else log.innerHTML = CHAT.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` :
-    `<div class="msg bot">${mdLite(m.content)}${(m.cards || []).length ? `<div class="strip">${m.cards.slice(0, 14).map(k => `<button data-card="${esc(k)}" title="${esc((C[k] || {}).name || k)}">${art(k)}</button>`).join("")}</div>` : ""}<div class="meta">${esc(m.engine === "built-in" ? "Built-in helper" : (m.engine || ""))}${m.seconds ? " · " + m.seconds + " s" : ""}${m.note ? " · " + esc(m.note) : ""}</div></div>`).join("");
-  if (typing) log.innerHTML += `<div class="typing">${S.ai && S.ai.ready ? "Thinking with the local model… usually 5–30 seconds" : "Searching…"}</div>`;
-  log.scrollTop = log.scrollHeight;
-}
-function renderAssistant() {
-  const st = $("#a-status");
-  if (!S.server) st.innerHTML = `<i></i><span>The assistant runs in the MLPTCG app for Windows (see Download), or on a connected MLPTCG server.</span>`;
-  else st.innerHTML = `<i class="${S.ai && S.ai.ready ? "on" : ""}"></i><span>${S.ai && S.ai.ready ? "Local AI ready: " + esc(S.ai.model) : "Built-in helper (the local AI isn't set up)"}</span>${S.canSetupAI ? ` <button class="btn small" id="a-setup" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up the AI"}</button>` : ""}`;
-  const sb = $("#a-setup"); if (sb) sb.onclick = showAISetup;
-  renderChat();
-}
-let chatBusy = false;
-async function sendChat(text) {
-  text = (text || "").trim(); if (!text || chatBusy) return;
-  if (!S.server) return toast("The assistant needs the MLPTCG app for Windows or a connected server");
-  const inBuilder = !$("#v-builder").hidden;
-  CHAT.push({role: "user", content: text}); $("#a-in").value = ""; chatBusy = true; $("#a-send").disabled = true;
-  if (inBuilder) renderCoach(); else renderChat(true);
-  try {
-    const r = await api("POST", "/chat", {messages: CHAT.map(m => ({role: m.role, content: m.content})).slice(-10), deck: (inBuilder || $("#a-deck").checked) ? B : null});
-    CHAT.push({role: "assistant", content: (r.reply || "") + (r.coach && !inBuilder ? "\n\n[[coach]]" : ""), cards: r.cards || [], engine: r.engine, seconds: r.seconds, note: r.note});
-    if (r.coach && !r.coach.error) startCoach(text, r.coach);
-  } catch (e) { CHAT.push({role: "assistant", content: "Something went wrong: " + e.message, engine: ""}); }
-  chatBusy = false; $("#a-send").disabled = false; lsSet("hdl-chat", CHAT.slice(-40));
-  if (inBuilder) renderCoach(); else renderChat();
-}
-$("#a-form").addEventListener("submit", e => { e.preventDefault(); sendChat($("#a-in").value); });
-$("#a-in").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat($("#a-in").value); } });
-$("#a-chips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) sendChat(b.textContent); });
-$("#a-clear").addEventListener("click", () => { CHAT = []; lsSet("hdl-chat", CHAT); renderChat(); });
-
-/* ================= Deck coach: builds a planned deck with you, card by card ================= */
-let COACH = lsGet("hdl-coach", null);
-const saveCoach = () => lsSet("hdl-coach", COACH);
-function startCoach(goal, plan) {
-  const modify = (plan.sources || []).some(s => /current deck/i.test(s.name));
-  if (!modify) { B = blankDeck(); B.name = (plan.sources || []).map(s => s.name).join(" + ").slice(0, 50) + (plan.strategy ? " (" + plan.strategy.trim().slice(0, 24) + ")" : ""); saveDraft(); }
-  const steps = [];
-  if (plan.main_character && plan.main_character.id) steps.push({k: "mc"});
-  if ((plan.story || []).length) steps.push({k: "story"});
-  if (modify) (plan.cuts || []).forEach((c, i) => steps.push({k: "cut", i}));
-  (plan.steps || []).forEach((s, i) => steps.push({k: "card", i}));
-  if ((plan.scene || []).length) steps.push({k: "scene"});
-  steps.push({k: "done"});
-  COACH = {goal, plan, steps, at: 0, open: true, alts: false};
-  saveCoach(); renderCoach();
-  if (!$("#v-builder").hidden) renderBuilder();
-}
-function coachNext() {
-  if (!COACH) return;
-  COACH.at++; COACH.alts = false;
-  while (COACH.at < COACH.steps.length) {
-    const st = COACH.steps[COACH.at];
-    if (st.k === "card" && zsum(B.main) >= 50) { COACH.at = COACH.steps.findIndex(x => x.k === "scene" || x.k === "done"); continue; }
-    break;
-  }
-  saveCoach(); renderCoach();
-}
-function coachAddMain(k, q) { const kk = key(k); B.main[kk] = Math.min(4, (B.main[kk] || 0) + q); if (zsum(B.main) > 50) B.main[kk] -= zsum(B.main) - 50; if (B.main[kk] <= 0) delete B.main[kk]; saveDraft(); renderBuilder(); }
-function coachAct(a, arg) {
-  const p = COACH && COACH.plan; if (!p) return;
-  const st = COACH.steps[COACH.at];
-  if (a === "stop") { COACH = null; saveCoach(); renderCoach(); return; }
-  if (a === "alts") { COACH.alts = !COACH.alts; saveCoach(); renderCoach(); return; }
-  if (a === "why") {
-    const s = st.k === "card" ? p.steps[st.i] : null;
-    const what = s ? `${s.name} (${s.id})` : st.k === "mc" ? `${p.main_character.name} (${p.main_character.id}) as Main Character` : st.k === "story" ? `the Story "${p.story[0].title}"` : "this choice";
-    sendChat(`In two or three sentences, why is ${what} a good pick for a deck combining ${p.sources.map(x => x.name).join(" and ")}${p.strategy ? " with a " + p.strategy + " twist" : ""}?`);
-    return;
-  }
-  if (st.k === "mc" && a === "yes") { B.mc = key(p.main_character.id); saveDraft(); renderBuilder(); }
-  if (st.k === "story" && a === "yes") { B.story = {}; p.story.forEach(s => B.story[key(s.id)] = 1); saveDraft(); renderBuilder(); }
-  if (st.k === "cut" && a === "yes") { const c = p.cuts[st.i]; delete B.main[key(c.id)]; saveDraft(); renderBuilder(); }
-  if (st.k === "card") {
-    const s = p.steps[st.i];
-    if (a === "yes") coachAddMain(s.id, s.qty);
-    if (a === "one") coachAddMain(s.id, 1);
-    if (a === "alt") coachAddMain(arg, s.qty);
-    if (a === "rest") { for (let j = st.i; j < p.steps.length && zsum(B.main) < 50; j++) coachAddMain(p.steps[j].id, p.steps[j].qty); COACH.at = COACH.steps.findIndex(x => x.k === "scene" || x.k === "done") - 1; }
-  }
-  if (st.k === "scene" && a === "yes") { B.scene = {}; p.scene.forEach(s => B.scene[key(s.id)] = s.qty); saveDraft(); renderBuilder(); }
-  if (st.k === "done" && a === "save") { saveDeck(); COACH = null; saveCoach(); renderCoach(); return; }
-  coachNext();
-}
-function coachStepHtml() {
-  const p = COACH.plan, st = COACH.steps[COACH.at] || {k: "done"};
-  const prog = `<div class="cw-prog"><span>${esc((p.sources || []).map(s => s.name).join(" + "))}${p.strategy ? " · " + esc(p.strategy.trim()) : ""}</span><b>${zsum(B.main)}/50 · ${zsum(B.scene)}/15 · ${zsum(B.story)}/4</b></div>`;
-  const btns = list => `<div class="cw-btns">${list.map(([a, l, cls, arg]) => `<button class="btn small ${cls || ""}" data-coach="${a}"${arg ? ` data-arg="${esc(arg)}"` : ""}>${l}</button>`).join("")}</div>`;
-  const cardBlock = (id, title, sub, why) => `<div class="cw-card"><div data-card="${esc(id)}" style="width:56px;flex:0 0 56px">${art(id)}</div><div style="min-width:0"><b>${esc(title)}</b><div class="mono muted" style="font-size:11px">${esc(sub)}</div>${why && why.length ? `<ul>${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}</div></div>`;
-  if (st.k === "mc") return prog + `<div class="cw-step">Step 1 · Main Character</div>` + cardBlock(p.main_character.id, p.main_character.name, p.main_character.id, [p.main_character.why]) + btns([["yes", "Use this Main Character", "primary"], ["why", "Why?"], ["no", "Skip"], ["stop", "Stop"]]);
-  if (st.k === "story") return prog + `<div class="cw-step">Story · ${esc(p.story[0].title || "")}</div>` + `<div class="cw-story">${p.story.map(s => `<div data-card="${esc(s.id)}">${art(s.id)}<small>${esc(s.stage || "")}</small></div>`).join("")}</div>` + `<p class="muted" style="font-size:12px;margin:4px 0">The most common Story among these decks for ${esc(p.main_character.name || "this Main Character")}.</p>` + btns([["yes", "Add this Story", "primary"], ["why", "Why?"], ["no", "Skip"]]);
-  if (st.k === "cut") { const c = p.cuts[st.i]; return prog + `<div class="cw-step">Cut from your deck?</div>` + cardBlock(c.id, c.name + " ×" + c.qty, c.id, [c.why]) + btns([["yes", "Cut it", "primary"], ["no", "Keep it"]]); }
-  if (st.k === "card") {
-    const s = p.steps[st.i], have = B.main[key(s.id)] || 0;
-    const own = owned(s.id);
-    const planned = p.steps.filter(x => !x.backup).length;
-    return prog + `<div class="cw-step">${s.backup ? "Backup pick" : `Card ${st.i + 1} of ${planned}`} · ${esc(typeLabel(s.type))}${s.cost != null ? " · " + s.cost + " Harmony" : ""}${have ? ` · ${have} already in deck` : ""}${own != null ? ` · you own ${own}` : ""}</div>`
-      + cardBlock(s.id, `${s.name} ×${s.qty}`, s.id, s.why)
-      + (COACH.alts ? `<div class="cw-alts">${(s.alternatives || []).length ? s.alternatives.map(a => `<button class="btn small" data-coach="alt" data-arg="${esc(a.id)}"><span class="mono">${esc(a.id)}</span> ${esc(a.name)}${a.cost != null ? " · " + a.cost : ""}</button>`).join("") : `<span class="muted" style="font-size:12px">No close alternatives.</span>`}</div>` : "")
-      + btns([["yes", `Add ×${s.qty}`, "primary"], ["one", "Add 1"], ["no", "Skip"], ["alts", COACH.alts ? "Hide alternatives" : "Alternative"], ["why", "Why?"], ["rest", "Add the rest"], ["stop", "Stop"]]);
-  }
-  if (st.k === "scene") return prog + `<div class="cw-step">Scene Deck</div><ul class="cw-list">${p.scene.map(s => `<li><span class="mono">${esc(s.id)}</span> ${esc(s.name)} ×${s.qty}${s.everyday ? " (Everyday)" : ""}</li>`).join("")}</ul>` + btns([["yes", "Add these Scenes", "primary"], ["no", "Skip"]]);
-  return prog + `<div class="cw-step">Done</div><p style="font-size:13px;margin:4px 0">Your deck is ${zsum(B.main)}/50, ${zsum(B.scene)}/15, ${zsum(B.story)}/4. Check the rule list on the right, then save it.</p>` + btns([["save", "Save deck", "primary"], ["stop", "Close"]]);
-}
-function renderCoach() {
-  if (NO_AI) { const old = $("#coachwin"); if (old) old.remove(); return; }
-  let w = $("#coachwin");
-  if (!w) { w = document.createElement("aside"); w.id = "coachwin"; w.className = "coachwin"; document.body.appendChild(w); }
-  const show = !$("#v-builder").hidden;
-  w.hidden = !show; if (!show) return;
-  const collapsed = lsGet("hdl-coach-collapsed", false);
-  w.classList.toggle("collapsed", collapsed);
-  const aiOn = S.ai && S.ai.ready;
-  if (collapsed) { w.innerHTML = `<button class="cw-pill" data-coach="expand"><i class="${aiOn ? "on" : ""}"></i>Assistant${COACH ? " · building" : ""}</button>`; return; }
-  const recent = CHAT.slice(-4);
-  w.innerHTML = `<div class="cw-head"><b>Assistant</b><span class="cw-tag">${S.server ? (aiOn ? "Local AI" : "Built-in helper") : "Needs the PC app"}</span><button class="btn icon small" data-coach="collapse" aria-label="Collapse assistant">–</button></div>
-    <div class="cw-body">${COACH ? coachStepHtml() : `<p style="font-size:13px;margin:0 0 6px">I can build a deck with you card by card, rework your open deck, or explain how anything in the app works.</p><div class="chips cw-chips"><button>Combine a Hearth's Warming Eve deck with a Rarity plan control deck</button><button>Rework my open deck to be more aggressive</button><button>Build a Nightmare Night Fluttershy deck with tokens</button><button>How do I save and share a deck?</button></div>`}
-      <div class="cw-log" id="cw-log">${recent.map(m => m.role === "user" ? `<div class="msg user">${esc(m.content)}</div>` : `<div class="msg bot">${mdLite(m.content)}</div>`).join("")}${chatBusy ? `<div class="typing">Thinking…</div>` : ""}</div></div>
-    <form class="cw-form" id="cw-form"><input id="cw-in" placeholder="${S.server ? "Ask or describe the deck you want…" : "The assistant needs the MLPTCG app for Windows"}" ${S.server ? "" : "disabled"} autocomplete="off"><button class="btn small primary" ${S.online ? "" : "disabled"}>Send</button></form>`;
-  const lg = $("#cw-log"); if (lg) lg.scrollTop = lg.scrollHeight;
-  $("#cw-form").onsubmit = e => { e.preventDefault(); const v = $("#cw-in").value; $("#cw-in").value = ""; sendChat(v); };
-}
-document.addEventListener("click", e => {
-  const w = e.target.closest("#coachwin"); if (!w) return;
-  const b = e.target.closest("[data-coach]");
-  if (b) {
-    const a = b.dataset.coach;
-    if (a === "collapse" || a === "expand") { lsSet("hdl-coach-collapsed", a === "collapse"); renderCoach(); return; }
-    coachAct(a, b.dataset.arg); return;
-  }
-  const chip = e.target.closest(".cw-chips button"); if (chip) sendChat(chip.textContent);
 });
 
 /* ================= Connect to a server (phone apps / online edition) ================= */
@@ -1015,7 +851,6 @@ function showAccount() {
     ${S.invite ? `<p style="font-size:14px">Invite code for friends: <b class="mono" style="font-size:15px">${esc(S.invite)}</b><br><span class="muted" style="font-size:12px">Change it in config.json on the host PC.</span></p>` : ""}
     ${(S.lan || []).length ? `<p style="font-size:14px">Friends on your Wi-Fi open: ${S.lan.map(u => `<b class="mono">${esc(u)}</b>`).join(" or ")}</p>` : ""}
     ${S.cloud && S.server ? `<p style="font-size:14px">Had an account in this PC's own MLPTCG before? <button class="btn small" id="ac-import" type="button">Copy its decks and collection here</button></p>` : ""}
-    ${S.canSetupAI && !NO_AI ? `<p style="font-size:14px">AI assistant: <b>${S.ai && S.ai.ready ? "ready (" + esc(S.ai.model) + ")" : "not set up"}</b> <button class="btn small" id="ac-ai" type="button">${S.ai && S.ai.ready ? "AI settings" : "Set up"}</button></p>` : ""}
     ${S.me.google ? `<p class="muted" style="font-size:13px">You sign in with Google.</p>` : `<form class="form" id="pw-form" style="margin-top:10px"><b style="font-size:14px">Change password</b>
       <label>Current password${pwField("pw-old", "current-password")}</label>
       <label>New password${pwField("pw-new", "new-password", 'minlength="8"')}</label>
@@ -1024,7 +859,6 @@ function showAccount() {
       <div class="btnrow"><button class="btn" type="submit">Change password</button></div></form>`}
     <div class="btnrow" style="margin-top:16px;justify-content:space-between"><button class="btn" data-close>Close</button><button class="btn primary" id="ac-out">Sign out</button></div>`);
   if ($("#pw-form")) $("#pw-form").onsubmit = async e => { e.preventDefault(); try { const r = await api("POST", "/password", {old: $("#pw-old").value, new: $("#pw-new").value}); if (r.token && apiBase()) lsSet("hdl-token", r.token); closeLayer(); toast("Password changed"); } catch (er) { $("#pw-err").textContent = er.message; } };
-  if ($("#ac-ai")) $("#ac-ai").onclick = () => { closeLayer(); showAISetup(); };
   if ($("#ac-import")) $("#ac-import").onclick = () => { closeLayer(); showImportLocal(); };
   $("#ac-out").onclick = async () => { try { await api("POST", "/logout"); } catch {} lsSet("hdl-token", ""); closeLayer(); await refreshAccount(); toast("Signed out"); route(); };
 }
@@ -1061,38 +895,6 @@ function showImportLocal() {
       toast(`Copied ${n} deck${n === 1 ? "" : "s"} and ${Object.keys(set).length} collection entr${Object.keys(set).length === 1 ? "y" : "ies"}`);
     } catch (er) { $("#im-err").textContent = er.message; $("#im-go").disabled = false; }
   };
-}
-
-/* AI assistant setup: optional. Installs Ollama and a model on the host PC from the app (see server/ai_setup.py). */
-async function showAISetup() {
-  let st; try { st = await api("GET", "/ai/setup"); } catch (e) { toast(e.message); return; }
-  const cur = st.models.some(m => m.id === st.model) ? st.model : st.models[0].id;
-  openModal(`<h2 style="font-size:20px">AI assistant</h2>
-    <p style="font-size:14px">MLPTCG works without it: a built-in helper answers card and deck questions. The local AI understands plain English much better and runs privately on this PC, using <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> (free).</p>
-    <div class="form"><label>Model<select id="ai-model">${st.models.map(m => `<option value="${esc(m.id)}" ${m.id === cur ? "selected" : ""}>${esc(m.label)}</option>`).join("")}</select></label></div>
-    <p class="muted" style="font-size:12px" id="ai-what"></p>
-    <div id="ai-prog" style="margin:10px 0" hidden><div class="ai-bar"><i></i></div><p style="font-size:13px;margin:6px 0 0" id="ai-msg"></p></div>
-    <div class="err" id="ai-err"></div>
-    <div class="btnrow" style="justify-content:space-between;margin-top:12px"><button class="btn" data-close>Close</button><button class="btn primary" id="ai-go"></button></div>`);
-  const what = s => $("#ai-what").textContent = s.installed ? (s.running ? "Ollama is installed and running." : "Ollama is installed but not running; setup will start it.") : (s.windows ? "Setup downloads Ollama from ollama.com (about 2 GB), checks its signature and installs it for this Windows user. By installing it you accept Ollama's license." : "Install Ollama from ollama.com/download first, then press Download the model.");
-  const show = s => {
-    if (!$("#ai-go")) return false;
-    what(s);
-    const ready = S.ai && S.ai.ready && s.model === $("#ai-model").value;
-    $("#ai-go").textContent = s.busy ? "Working…" : s.installed ? (ready ? "Ready" : "Download the model") : "Install and set up";
-    $("#ai-go").disabled = s.busy || ready || (!s.installed && !s.windows);
-    $("#ai-model").disabled = s.busy;
-    $("#ai-prog").hidden = !(s.busy || s.stage === "done");
-    $("#ai-msg").textContent = s.message || "";
-    $(".ai-bar i").style.width = s.progress != null ? Math.round(s.progress * 100) + "%" : "100%";
-    $(".ai-bar").classList.toggle("indet", s.busy && s.progress == null);
-    $("#ai-err").textContent = s.error || "";
-    return s.busy;
-  };
-  const poll = async () => { try { const s = await api("GET", "/ai/setup"); if (show(s)) setTimeout(poll, 1000); else { await refreshAccount(); if ($("#ai-go")) show(s); if (s.stage === "done") toast("The AI assistant is ready"); } } catch {} };
-  $("#ai-model").onchange = () => show(st);
-  $("#ai-go").onclick = async () => { try { const s = await api("POST", "/ai/setup", {model: $("#ai-model").value}); show(s); setTimeout(poll, 800); } catch (e) { $("#ai-err").textContent = e.message; } };
-  if (show(st)) setTimeout(poll, 800);
 }
 
 /* ================= Main menu dropdowns and colour theme ================= */
@@ -1164,21 +966,19 @@ document.addEventListener("keydown", e => {
   if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest("#v-rules .rz, #v-rules figure[data-card]")) { e.preventDefault(); e.target.click(); }
 });
 /* ================= Routing & start ================= */
-const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "assistant", "play", "rules", "download", "settings"];
-const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection, assistant: renderAssistant,
+const VIEWS = ["consensus", "decks", "cards", "builder", "collection", "play", "rules", "download", "settings"];
+const RENDER = {consensus: renderConsensus, decks: renderDecks, cards: renderCards, builder: renderBuilder, collection: renderCollection,
   play: () => { if (window.HDLSim) window.HDLSim.show(); }, rules: renderRules, download: () => {}, settings: renderSettings};
 window.HDL = {C, key, art, artStyle, esc, txt, typeLabel, released, ZONE_OF, cmpCards, DECKS, ARCHES, S, toast, openModal, closeLayer, lsGet, lsSet, apiBase, authHeaders, api,
   getDeck: () => B, consensusFor: (archId) => { const a = ARCH_BY_ID.get(archId); const ds = a ? a.decks.filter(d => d.legal) : []; if (!ds.length) return null; const keep = CS.arch; CS.arch = archId; const d = consensusDeck(ds, consensus(ds)); CS.arch = keep; return d; },
   route: () => route()};
 function route() {
   let v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "play";  // the simulator is the start page
-  if (v === "assistant" && NO_AI) { history.replaceState(null, "", "#builder"); v = "builder"; }
   for (const x of VIEWS) { const el = $("#v-" + x); if (el) el.hidden = x !== v; }
   if (v !== "play" && window.HDLSim) window.HDLSim.hide();
   $$(".menu a[data-view]").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   $$(".menu .mi").forEach(mi => { mi.classList.toggle("active", mi.dataset.views.split(" ").includes(v)); closeMenus(); });
   RENDER[v]();
-  renderCoach();
 }
 window.addEventListener("hashchange", () => { closeLayer(); route(); window.scrollTo(0, 0); });
 const nTour = DECKS.filter(d => d.src === "dreamtcg").length, nPr = DECKS.length - nTour;

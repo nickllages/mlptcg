@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MLPTCG</title>
-<meta name="description" content="Deck builder, card database, tournament decklists and local AI assistant for the Kayou My Little Pony TCG.">
+<meta name="description" content="Deck builder, card database, tournament decklists and game simulator for the Kayou My Little Pony TCG.">
 <meta name="theme-color" content="#B8306F">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -39,13 +39,7 @@
           <a href="#collection" data-view="collection" role="menuitem"><b>My collection</b><small>Track the cards you own</small></a>
         </div>
       </div>
-      <div class="mi" data-views="builder assistant">
-        <button class="mbtn" aria-haspopup="true" aria-expanded="false">Build <span class="caret" aria-hidden="true">▾</span></button>
-        <div class="drop" role="menu">
-          <a href="#builder" data-view="builder" role="menuitem"><b>Deck builder</b><small>Build, check and save decks</small></a>
-          <a href="#assistant" data-view="assistant" role="menuitem"><b>Assistant</b><small>Ask the local AI for help</small></a>
-        </div>
-      </div>
+      <div class="mi" data-views="builder"><a class="mbtn" href="#builder" data-view="builder">Build</a></div>
       <div class="mi" data-views="play"><a class="mbtn" href="#play" data-view="play">Play</a></div>
       <div class="mi" data-views="rules"><a class="mbtn" href="#rules" data-view="rules">How to Play</a></div>
       <div class="mi" data-views="download"><a class="mbtn" href="#download" data-view="download">Download</a></div>
@@ -57,7 +51,7 @@
 </header>
 
 <main class="wrap">
-  <div class="banner" id="offline" hidden>The MLPTCG server isn't reachable, so sign-in, collections and the assistant are off. Browsing and building still work, and decks save on this device.</div>
+  <div class="banner" id="offline" hidden>The MLPTCG server isn't reachable, so sign-in and collections are off. Browsing and building still work, and decks save on this device.</div>
 
   <!-- CONSENSUS -->
   <section class="view" id="v-consensus">
@@ -152,7 +146,6 @@
         <button class="btn" id="b-new">New deck</button>
         <button class="btn" id="b-import">Import list</button>
         <button class="btn" id="b-copy">Copy list</button>
-        <button class="btn" id="b-ask">Ask the assistant</button>
         <button class="btn primary" id="b-save">Save deck</button>
       </div>
     </div>
@@ -193,7 +186,7 @@
     <div class="head">
       <div>
         <h1>My collection</h1>
-        <p id="o-sub">Track which cards you own. The builder, the Top Decks list and the assistant use it to show what you can build and what to swap.</p>
+        <p id="o-sub">Track which cards you own. The builder and the Top Decks list use it to show what you can build and what to swap.</p>
       </div>
       <div class="btnrow" data-auth hidden>
         <button class="btn" id="o-import">Import list</button>
@@ -218,41 +211,6 @@
     </div>
   </section>
 
-  <!-- ASSISTANT -->
-  <section class="view" id="v-assistant" hidden>
-    <div class="head">
-      <div>
-        <h1>Deck assistant</h1>
-        <p>Ask in plain English. It searches the real card database and decklists on this PC, and knows your collection when you're signed in.</p>
-      </div>
-      <div class="aistatus" id="a-status"><i></i><span>Checking the local AI…</span></div>
-    </div>
-    <div class="chat">
-      <div class="pane" style="padding:12px">
-        <div class="log" id="a-log" aria-live="polite"></div>
-        <form class="composer" id="a-form">
-          <textarea id="a-in" placeholder="e.g. Cheap Pegasus that draw cards, or what can replace Wire Accident?" aria-label="Message"></textarea>
-          <button class="btn primary" id="a-send" type="submit">Send</button>
-        </form>
-        <label class="check" style="margin-top:8px"><input type="checkbox" id="a-deck" checked> Let the assistant see the deck open in the builder</label>
-      </div>
-      <div>
-        <h2 style="font-size:16px;margin-bottom:8px">Try asking</h2>
-        <div class="chips" id="a-chips">
-          <button>Find cheap Pegasus characters that draw cards</button>
-          <button>Show me aggressive Nightmare Night decks</button>
-          <button>What do Hearth's Warming Eve decks play?</button>
-          <button>Replace the cards I don't own in my open deck</button>
-          <button>Check my open deck and suggest improvements</button>
-          <button>Removal events that cost 3 or less</button>
-          <button>Which tournament decks can I build with my collection?</button>
-        </div>
-        <button class="btn small" id="a-clear" style="margin-top:14px">Clear conversation</button>
-        <p class="muted" style="font-size:12px;margin-top:14px">Answers come from a model running on the PC that hosts this app (Qwen3 8B through Ollama). If it isn't running, a built-in helper answers from the same data.</p>
-      </div>
-    </div>
-  </section>
-
   <!-- PLAY (simulator) -->
   <section class="view" id="v-play" hidden>
     <div id="sim-root"></div>
@@ -263,7 +221,7 @@
     <div class="head">
       <div>
         <h1>Download MLPTCG</h1>
-        <p>Everything on this website also runs as an app. The app adds the AI deck assistant, works offline, and updates itself, so you only download it once.</p>
+        <p>Everything on this website also runs as an app. The app works offline and updates itself, so you only download it once.</p>
       </div>
     </div>
     <div class="dl-grid">
@@ -274,7 +232,7 @@
         <ol class="dl-steps">
           <li><b>Open MLPTCG-Setup.exe</b> from your downloads.</li>
           <li>Windows may say <b>"Windows protected your PC"</b>, because MLPTCG is a small free project without a paid code-signing certificate. Click <b>More info → Run anyway</b>.</li>
-          <li><b>Pick your options</b>: a Desktop shortcut, starting with Windows, and the optional <b>AI deck assistant</b> (Setup suggests the model that suits your PC's memory). Click <b>Install</b>.</li>
+          <li><b>Pick your options</b>: a Desktop shortcut and whether MLPTCG starts with Windows. Click <b>Install</b>.</li>
           <li><b>Open MLPTCG</b> and sign in with your MLPTCG account (or create one). Your decks and collection follow you between the app, this website and your phone.</li>
         </ol>
         <p class="muted" style="font-size:13px">Setup installs for your Windows user only (no administrator needed), downloads a private copy of Python from python.org and the latest MLPTCG from GitHub, and adds MLPTCG to Installed apps so you can remove it like any other program. MLPTCG then keeps itself up to date. If Windows asks about the firewall, allow private networks so phones on your Wi-Fi can connect.</p>

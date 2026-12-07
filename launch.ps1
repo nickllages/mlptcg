@@ -2,7 +2,7 @@
 #   -Mode app      open in its own app window (Edge app mode: no tabs or address bar)
 #   -Mode browser  open in your normal web browser
 #   -Mode background  only start the server (used by "Start when Windows starts")
-# Starts the local AI (Ollama) and the MLPTCG server in the background if they aren't running.
+# Starts the MLPTCG server in the background if it isn't running.
 # In app mode, closing the window also stops the server, if this launcher started it.
 param([ValidateSet("app", "browser", "background")][string]$Mode = "app")
 $ErrorActionPreference = "SilentlyContinue"
@@ -35,10 +35,6 @@ function Unlock-Launcher { try { $mutex.ReleaseMutex() } catch {} }
 
 $started = $null
 if (-not (Test-Up)) {
-  $ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
-  if ((Test-Path $ollama) -and -not (Get-Process ollama -ErrorAction SilentlyContinue)) {
-    Start-Process $ollama -ArgumentList "serve" -WindowStyle Hidden
-  }
   $py = Join-Path $root "runtime\pythonw.exe"   # the private Python that MLPTCG-Setup.exe installs
   if (-not (Test-Path $py)) { $py = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\pythonw.exe" }
   if (-not (Test-Path $py)) { $py = "pythonw.exe" }

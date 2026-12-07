@@ -1,7 +1,7 @@
 """MLPTCG server.
 
 Serves the web app, a small JSON API, a SQLite database of accounts, decks and card
-collections, and the deckbuilding assistant. Standard library only.
+collections, and the Deck Builder's replacement finder. Standard library only.
 
     python server/app.py            # http://localhost:8765
 """
@@ -30,9 +30,8 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine import Engine  # noqa: E402
-import ai  # noqa: E402
+import tools  # noqa: E402
 import updater  # noqa: E402
-import ai_setup  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -51,7 +50,7 @@ APP_ORIGINS = {"capacitor://localhost", "https://localhost", "http://localhost",
 # ---------------- config ----------------
 def load_config():
     cfg = {"host": "0.0.0.0", "port": 8765, "invite_code": secrets.token_urlsafe(6),
-           "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": True}
+           "allow_signup": True}
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, encoding="utf-8-sig") as f:  # tolerate a BOM (e.g. saved by Notepad)
@@ -377,35 +376,9 @@ def api_status(h, _):
     if u:
         u["prefs"] = user_prefs(u["id"])
     local = h.client_address[0] in ("127.0.0.1", "::1")  # the PC MLPTCG runs on
-    h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True), "ai": ai.status(CFG),
+    h.send_json(200, {"user": u, "signup": CFG.get("allow_signup", True),
                       "invite_code": CFG["invite_code"] if admin else None, "lan": lan,
-                      "update": updater.status() if admin or local else None, "can_setup_ai": ai_setup_allowed(h),
-                      "ai_setup_busy": bool(ai_setup.STATE["busy"]) and (admin or local)})
-
-
-def ai_setup_allowed(h):
-    """The AI is installed on the host PC, so only someone at that PC or the admin may start it."""
-    u = h.current_user()
-    if u and u["is_admin"]:
-        return True
-    host = (h.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-    return h.client_address[0] in ("127.0.0.1", "::1") and host in ("localhost", "127.0.0.1", "::1")
-
-
-def api_ai_setup_get(h, _):
-    if not ai_setup_allowed(h):
-        raise ApiError(403, "Only the PC MLPTCG runs on, or the admin, can set up the AI assistant.")
-    h.send_json(200, ai_setup.status(CFG))
-
-
-def api_ai_setup_post(h, _):
-    if not ai_setup_allowed(h):
-        raise ApiError(403, "Only the PC MLPTCG runs on, or the admin, can set up the AI assistant.")
-    try:
-        started = ai_setup.start(CFG, save_config, h.body().get("model") or CFG.get("model") or "qwen3:8b")
-    except ValueError:
-        raise ApiError(400, "Unknown model.")
-    h.send_json(200, {"started": started, **ai_setup.status(CFG)})
+                      "update": updater.status() if admin or local else None})
 
 
 def api_register(h, _):
@@ -613,20 +586,11 @@ def api_local_export(h, _):
 
 
 def api_tool(h, name):
-    """Direct access to the engine tools (used by the assistant's quick actions)."""
+    """Direct access to the engine tools (the Deck Builder's replacement finder)."""
     u = h.current_user()
     b = h.body()
     owned = owned_from(h, u, b)
-    h.send_json(200, ai.run_tool(ENGINE, name, b, owned))
-
-
-def api_chat(h, _):
-    u = h.current_user()
-    b = h.body()
-    msgs = [m for m in (b.get("messages") or []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)][-12:]
-    if not msgs:
-        raise ApiError(400, "Say something first.")
-    h.send_json(200, ai.chat(ENGINE, CFG, msgs, owned_from(h, u, b), b.get("deck")))
+    h.send_json(200, tools.run_tool(ENGINE, name, b, owned))
 
 
 # ---------------- online game rooms (simulator) ----------------
@@ -830,10 +794,7 @@ ROUTES = {
     ("GET", "/api/prefs"): api_prefs_get,
     ("PUT", "/api/prefs"): api_prefs_put,
     ("POST", "/api/tool/:id"): api_tool,
-    ("POST", "/api/chat"): api_chat,
-    ("GET", "/api/ai/setup"): api_ai_setup_get,
     ("POST", "/api/local/export"): api_local_export,
-    ("POST", "/api/ai/setup"): api_ai_setup_post,
 }
 
 
@@ -903,21 +864,15 @@ def main():
         print(f"Couldn't start: ports {port}-{port + 20} are all in use.")
         sys.exit(1)
     updater.start_background(CFG)
-    want = CFG.pop("setup_ai", None)  # chosen in MLPTCG-Setup.exe: install the AI assistant on first start
-    if want:
+    # Settings left by versions that had the AI assistant
+    if [CFG.pop(k) for k in ("setup_ai", "ollama_url", "model") if k in CFG]:
         save_config(CFG)
-        try:
-            ai_setup.start(CFG, save_config, want)
-        except ValueError:
-            pass
     print("MLPTCG is running.")
     print(f"  On this PC:      http://localhost:{port}")
     if host == "0.0.0.0":
         for ip in lan_addresses():
             print(f"  On your Wi-Fi:   http://{ip}:{port}")
     print(f"  Invite code for friends: {CFG['invite_code']}  (change it in config.json)")
-    st = ai.status(CFG)
-    print("  Local AI: " + ("ready (" + CFG["model"] + ")" if st["ready"] else st["message"]))
     print("Press Ctrl+C to stop.")
     try:
         srv.serve_forever()

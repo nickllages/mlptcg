@@ -420,7 +420,10 @@ function parseText(t, type) {
 /* ================= Game state helpers ================= */
 let G = null, NET = null, VIEW = 0, SEL = null, HIST = [], PREVIEW = null, PREVIEW_U = null, SHOWN = false, LOBBY = {view: "home"}, TT = new Set();
 const mkCard = id => ({u: rid(), id});
-const CN = id => (C[key(id)] || C[id] || {name: id});
+// CN_LAST remembers which card was last looked up under each name, so a log line can link the exact card it was about
+// (several cards share a name, like the many Twilight Sparkles).
+const CN_LAST = new Map();
+const CN = id => { const c = C[key(id)] || C[id]; if (!c) return {name: id}; if (c.name) CN_LAST.set(c.name, id); return c; };
 function viewSeat() {
   if (!G) return 0;
   if (NET) return NET.seat;
@@ -445,7 +448,10 @@ const FREE_MSG = "Moving cards by hand is for practice games, or when a card say
 let SEEN = null;
 const covered = () => !!G && !NET && !G.goldfish && !G.tut && G.winner == null && SEEN !== viewSeat() && !decideAnim(G) && !(G.phase === "decide" && G.decide.mode === "coin");
 const nameOf = seat => (G && G.p[seat] ? G.p[seat].name : "Player " + (seat + 1));
-function log(g, seat, msg) { g.log.push({s: seat, m: msg, t: Date.now()}); if (g.log.length > 250) g.log.splice(0, g.log.length - 250); }
+function log(g, seat, msg) {
+  let ids = null; const rx = logNames(g);
+  if (rx) for (const k of String(msg).matchAll(rx)) { const id = CN_LAST.get(k[1]); if (id && LOGSET.has(id)) (ids = ids || {})[k[1]] = id; }
+  g.log.push(ids ? {s: seat, m: msg, t: Date.now(), ids} : {s: seat, m: msg, t: Date.now()}); if (g.log.length > 250) g.log.splice(0, g.log.length - 250); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const stageOrder = id => ({I: 1, II: 2, III: 3, IV: 4}[CN(id).stage] || 9);
 function deckToPlayer(name, d, sleeve) {
@@ -1082,6 +1088,8 @@ function playCard(g, seat, u, target, prepaid) {
 }
 function tapAbility(g, seat, col, kind) {
   const sl = g.p[seat].adv[col]; if (!sl) return "No Character there.";
+  // Activated abilities are all [Adventure] abilities, and those are used only in their owner's own turn.
+  if (g.active !== seat) return "[Adventure] abilities can only be used during your own turn.";
   const ou = parse(sl.c.id).passive.find(p => p.p === "onlyuse" && !onlyCondOk(g, seat, p, sl.c.u, sl));
   if (ou && ou.adorned) return "This ability can only be used while the Character is Adorned with an Item.";
   if (ou && ou.empty) return "This ability needs an empty slot in your Adventure Area.";
@@ -1561,7 +1569,7 @@ function slotHtml(seat, col) {
       + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
-      + (() => { if (!canAct(seat) || g.winner != null) return ""; const p = parse(sl.c.id), gr = sl.item && parse(sl.item.id).grant;
+      + (() => { if (!canAct(seat) || g.winner != null || g.active !== seat) return ""; const p = parse(sl.c.id), gr = sl.item && parse(sl.item.id).grant;
           const canTap = !sl.tapped && (p.tap.length || (gr && gr.tap.length) || (sl.gtap && sl.gtap.turn === g.turn)), canAct2 = p.act.length && sl.tok.Treat;
           const canD = p.dact.length && P.hand.length;
           return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : canD ? `<button class="abil" data-abil="dact:${seat}:${col}" title="Discard a card to use the ability">Ability</button>` : ""; })();
@@ -1610,7 +1618,7 @@ function phaseKey(g) { return g.phase === "discard" || g.phase === "endready" ? 
 /* Left panel: the card being read (last tapped or hovered), with its live cost and Inspiration. */
 // Card names in the game log become links to Card details. Only names of cards in this game are matched, longest
 // first, so "Zecora" doesn't steal part of a longer name.
-let LOGRX = null, LOGRX_KEY = "", LOGIDS = null;
+let LOGRX = null, LOGRX_KEY = "", LOGIDS = null, LOGSET = new Set();
 function logNames(g) {
   const ids = new Set(), add = c => { if (c && c.id) ids.add(c.id); };
   for (const P of g.p) {
@@ -1619,19 +1627,19 @@ function logNames(g) {
     if (P.mc) ids.add(P.mc);
   }
   (g.res || []).forEach(add);
-  const key = [...ids].sort().join(",");
-  if (key !== LOGRX_KEY) {
-    LOGRX_KEY = key; LOGIDS = new Map();
-    for (const id of ids) { const c = CN(id); if (c && c.name && c.type !== "token" && !LOGIDS.has(c.name)) LOGIDS.set(c.name, id); }
+  const ik = [...ids].sort().join(",");
+  if (ik !== LOGRX_KEY) {
+    LOGRX_KEY = ik; LOGIDS = new Map(); LOGSET = ids;
+    for (const id of ids) { const c = C[key(id)] || C[id]; if (c && c.name && c.type !== "token" && !LOGIDS.has(c.name)) LOGIDS.set(c.name, id); }
     const names = [...LOGIDS.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     LOGRX = names.length ? new RegExp(`(?<![\\w'])(${names.join("|")})(?![\\w'])`, "g") : null;
   }
   return LOGRX;
 }
-function logLine(g, m) {
-  const rx = logNames(g); if (!rx) return esc(m);
+function logLine(g, l) {
+  const m = l.m, rx = logNames(g); if (!rx) return esc(m);
   let out = "", i = 0;
-  for (const k of m.matchAll(rx)) { out += esc(m.slice(i, k.index)) + `<span class="lcard" role="button" tabindex="0" data-logcard="${esc(LOGIDS.get(k[1]))}" data-hover="${esc(LOGIDS.get(k[1]))}">${esc(k[1])}</span>`; i = k.index + k[1].length; }
+  for (const k of m.matchAll(rx)) { const id = (l.ids && l.ids[k[1]]) || LOGIDS.get(k[1]); out += esc(m.slice(i, k.index)) + `<span class="lcard" role="button" tabindex="0" data-logcard="${esc(id)}" data-hover="${esc(id)}">${esc(k[1])}</span>`; i = k.index + k[1].length; }
   return out + esc(m.slice(i));
 }
 function showLogCard(id) {
@@ -1668,7 +1676,7 @@ function railHtml() {
   const parts = [`<div class="box ${g.ex && g.ex.cur ? "exbox" : ""}">${promptHtml(me)}</div>`];
   const sa = selActions();
   if (sa) parts.push(`<div class="box selbox"><h4>${esc(CN(locate(g, SEL).card.id).name)}</h4>${sa}</div>`);
-  parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(g, l.m)}</div>`).join("")}</div></details>`);
+  parts.push(`<details class="box logbox" ${SET.logOpen ? "open" : ""}><summary><h4>Game log</h4></summary><div class="log" id="sim-log">${g.log.slice(-80).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(g, l)}</div>`).join("")}</div></details>`);
   return parts.join("");
 }
 /* Phones have no side column. The next step of the turn is a small round button in the corner (like the end-turn
@@ -1697,7 +1705,7 @@ function peekHtml() {
 }
 function openLog() {
   const me = viewSeat();
-  openModal(`<h2 style="font-size:20px;margin-bottom:10px">Game log</h2><div class="log modal-log">${G.log.slice(-120).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(G, l.m)}</div>`).join("")}</div>
+  openModal(`<h2 style="font-size:20px;margin-bottom:10px">Game log</h2><div class="log modal-log">${G.log.slice(-120).map(l => `<div class="${l.s === me ? "me" : ""}">${logLine(G, l)}</div>`).join("")}</div>
     <div class="btnrow" style="justify-content:flex-end"><button class="btn primary" data-close>Close</button></div>`);
   const lg = $(".modal .modal-log"); if (lg) lg.scrollTop = lg.scrollHeight;
 }
@@ -1823,10 +1831,11 @@ function selActions() {
     if (!myMain && c.type !== "item") hint = g.active === L.s ? "Finish the current step first." : "You can play cards in your own Main Phase.";
     more.push(b("plan", "Make a Plan"), b("rest", "Discard"), b("top", "Top of deck"), b("bottom", "Bottom of deck"));
   } else if (L.z === "adv") {
-    const p = parse(L.card.id), gr = L.slot.item && parse(L.slot.item.id).grant;
-    if (p.tap.length || (gr && gr.tap.length) || (L.slot.gtap && L.slot.gtap.turn === g.turn)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped, "go bigbtn"));
-    if (p.act.length) main.push(b("actab", "Use [Remove Treat] ability", !L.slot.tok.Treat, "go bigbtn"));
-    if (p.dact.length) main.push(b("dactab", "Use [Discard] ability", !g.p[L.s].hand.length, "go bigbtn"));
+    const p = parse(L.card.id), gr = L.slot.item && parse(L.slot.item.id).grant, offTurn = g.active !== L.s;
+    if (p.tap.length || (gr && gr.tap.length) || (L.slot.gtap && L.slot.gtap.turn === g.turn)) main.push(b("tapab", L.slot.tapped ? "Ability used (tapped)" : "Use [Tap] ability", L.slot.tapped || offTurn, "go bigbtn"));
+    if (p.act.length) main.push(b("actab", "Use [Remove Treat] ability", !L.slot.tok.Treat || offTurn, "go bigbtn"));
+    if (p.dact.length) main.push(b("dactab", "Use [Discard] ability", !g.p[L.s].hand.length || offTurn, "go bigbtn"));
+    if (main.length && offTurn) hint = "[Adventure] abilities can only be used during your own turn.";
     if (hasTok(L.slot, "Present")) main.push(b("unwrap", "Unwrap Present", g.phase === "over" || !!g.pick, "go bigbtn"));
     if (!main.length && freeOk()) hint = "Tap an empty slot on your side to move this Character.";
     more.push(b("plus", "+1 Insp"), b("minus", "−1 Insp"), b("treat", L.slot.tok.Treat ? "Remove Treat" : "Add Treat"), b("tap", L.slot.tapped ? "Untap" : "Tap"),

@@ -1,7 +1,7 @@
 {
   "name": "MLPTCG",
   "short_name": "MLPTCG",
-  "description": "Deck builder, card database, tournament decklists and local AI assistant for the Kayou My Little Pony TCG.",
+  "description": "Deck builder, card database, tournament decklists and game simulator for the Kayou My Little Pony TCG.",
   "id": "./",
   "start_url": "./#consensus",
   "scope": "./",
@@ -16,7 +16,6 @@
   ],
   "shortcuts": [
     {"name": "Deck Builder", "url": "./#builder"},
-    {"name": "Assistant", "url": "./#assistant"},
     {"name": "My collection", "url": "./#collection"}
   ]
 }

@@ -1,6 +1,6 @@
 # MLPTCG
 
-A deck builder, card database, tournament decklist browser, per-archetype card consensus, game simulator and local AI assistant for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
+A deck builder, card database, tournament decklist browser, per-archetype card consensus, and game simulator for the **Kayou My Little Pony Trading Card Game**. It runs on your own PC; you and your friends sign in from a browser or install it on your phones.
 
 **Just want to look around?** The online edition runs in any browser with nothing to install: **https://nickllages.github.io/mlptcg-site/** (card database, prices, consensus, top decks, deck builder, your account and collection, solo play and **online play with anyone through a room code**). Its **Download** page walks you through installing the app.
 
@@ -8,9 +8,9 @@ A deck builder, card database, tournament decklist browser, per-archetype card c
 
 ## Download and set up (Windows)
 
-Running it on your PC adds the AI assistant and works offline.
+Running it on your PC works offline and lets friends on your Wi-Fi use your server.
 
-**Easiest: the installer.** Download **[MLPTCG-Setup.exe](https://nickllages.github.io/mlptcg-site/MLPTCG-Setup.exe)** from the website's Download page and open it. It installs for your Windows user (no administrator needed), downloads a private copy of Python from python.org (checked against a fixed SHA-256) and the latest MLPTCG from GitHub, lets you pick a Desktop shortcut, starting with Windows and the optional AI assistant, and adds MLPTCG to Installed apps with an uninstaller. Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**. Its source is [installer/MLPTCGSetup.cs](installer/MLPTCGSetup.cs); `python scripts/build_installer.py` builds it with the C# compiler that comes with Windows, and `scripts/build_site.py` puts it on the website. It also installs silently: `MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1] [/ai=qwen3:8b|qwen3:4b]`.
+**Easiest: the installer.** Download **[MLPTCG-Setup.exe](https://nickllages.github.io/mlptcg-site/MLPTCG-Setup.exe)** from the website's Download page and open it. It installs for your Windows user (no administrator needed), downloads a private copy of Python from python.org (checked against a fixed SHA-256) and the latest MLPTCG from GitHub, lets you pick a Desktop shortcut and starting with Windows, and adds MLPTCG to Installed apps with an uninstaller. Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**. Its source is [installer/MLPTCGSetup.cs](installer/MLPTCGSetup.cs); `python scripts/build_installer.py` builds it with the C# compiler that comes with Windows, and `scripts/build_site.py` puts it on the website. It also installs silently: `MLPTCG-Setup.exe /silent [/dir=PATH] [/desktop=0] [/startup=1]`.
 
 **By hand:**
 
@@ -19,14 +19,13 @@ Running it on your PC adds the AI assistant and works offline.
    git clone https://github.com/nickllages/mlptcg.git
    ```
 2. **Install Python 3.12 or newer** from [python.org](https://www.python.org/downloads/windows/). Tick **Add python.exe to PATH** in the installer. Nothing else needs installing: the app uses only Python's standard library.
-3. **The AI assistant is optional, and there's nothing to install now.** Without it, a simpler built-in helper answers. Whenever you like, open **Assistant** (or your account menu) and press **Set up the AI**: MLPTCG downloads [Ollama](https://ollama.com) from ollama.com, checks its signature, installs it for your Windows user and downloads the model, with a progress bar. Pick Qwen3 8B (about 5 GB, 16 GB of RAM) or the lighter Qwen3 4B (about 2.5 GB, 8 GB of RAM).
-4. **Create the shortcut.** In the app folder, right-click `scripts\create-shortcut.ps1` → **Run with PowerShell**, or run:
+3. **Create the shortcut.** In the app folder, right-click `scripts\create-shortcut.ps1` → **Run with PowerShell**, or run:
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\create-shortcut.ps1
    ```
    This adds an **MLPTCG** shortcut to your Desktop and Start Menu.
-5. **Open MLPTCG.** The shortcut starts the server in the background and opens the app in its own window. If Windows asks whether to let Python through the firewall, allow it on **private networks** so phones on your Wi-Fi can connect.
-6. **Sign in.** Click **Sign in** (top right) and use your MLPTCG account, or create one: just a username and password. If you used MLPTCG on this PC before online accounts existed, your account menu offers **Copy its decks and collection here**, which moves your old local decks and collection into your online account.
+4. **Open MLPTCG.** The shortcut starts the server in the background and opens the app in its own window. If Windows asks whether to let Python through the firewall, allow it on **private networks** so phones on your Wi-Fi can connect.
+5. **Sign in.** Click **Sign in** (top right) and use your MLPTCG account, or create one: just a username and password. If you used MLPTCG on this PC before online accounts existed, your account menu offers **Copy its decks and collection here**, which moves your old local decks and collection into your online account.
 
 **Updates install themselves.** Every time you open MLPTCG it checks GitHub and installs any new version before starting; while it runs it also checks every few hours. Your `db/` and `config.json` are never touched. See [Updates on the PC](#updates-on-the-pc).
 
@@ -34,7 +33,7 @@ Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shor
 
 ### Friends and phones
 
-- **Friends:** they can simply use the website or their own app with their own account. To share your PC's AI assistant, they open the Wi-Fi address from your account menu (e.g. `http://192.168.1.20:8765`) in any browser.
+- **Friends:** they can simply use the website or their own app with their own account. To use your PC's server instead, they open the Wi-Fi address from your account menu (e.g. `http://192.168.1.20:8765`) in any browser.
 - **Phones:** open that same address, then on iPhone use Safari → Share → **Add to Home Screen**, or on Android use Chrome → ⋮ → **Install app**. The Android app (see [Mobile apps](#mobile-apps-android-and-ios)) can also connect to your PC from **Connect to your server**.
 - **Away from home:** your PC has to be reachable. A private network like [Tailscale](https://tailscale.com) (free for personal use) connects your phone or a friend's device to your PC from anywhere.
 
@@ -47,7 +46,6 @@ Prefer a console window? Double-click **`Start MLPTCG.cmd`** instead of the shor
 | **Cards** | 773 released cards with effect text, searchable by name, text, keyword, cost and set. |
 | **Builder** | Rule checks (1 / 50 / 15 / 4, 4-copy limit, Everyday Scenes), Harmony curve, suggestions from the archetype's consensus, and **Swap** buttons for cards you don't own. |
 | **Collection** | Track what you own, import lists, and see which decks you're closest to building. |
-| **Assistant** | Ask in plain English: find cards that fit criteria, find decks built around a strategy, or replace cards you don't own. Runs on a local model (Qwen3 in Ollama, set up from the app); a built-in helper answers when it isn't set up. |
 | **Play** | A full game table. See below. |
 
 ## The simulator (Play)
@@ -68,13 +66,13 @@ Challenges between signed-in players live in the server's memory: restarting the
 
 ## Running it (details)
 
-The **MLPTCG** shortcut on the Desktop and in the Start Menu opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server and local AI start hidden in the background, and closing the window stops the server if that shortcut started it. It runs `launch.ps1` through `MLPTCG.vbs`; `MLPTCG.vbs browser` opens it in your normal browser instead, if you ever want that. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
+The **MLPTCG** shortcut on the Desktop and in the Start Menu opens it in its own app window (Edge app mode: no tabs or address bar, its own taskbar icon). The server starts hidden in the background, and closing the window stops the server if that shortcut started it. It runs `launch.ps1` through `MLPTCG.vbs`; `MLPTCG.vbs browser` opens it in your normal browser instead, if you ever want that. Messages from the hidden server go to `server.log`. The admin's account menu (top right) shows the invite code and the Wi-Fi address friends should open.
 
 **`Start MLPTCG.cmd`** still runs the server in a visible console window if you prefer. The console prints:
 - the address for other devices on your Wi-Fi (e.g. `http://192.168.1.20:8765`). Windows may ask to allow Python through the firewall the first time; allow it on private networks.
 - the **invite code** friends need to create an account. The first account created needs no code and becomes the admin.
 
-Requirements: Python 3.12 (standard library only, nothing to `pip install`). Optional: the local AI ([Ollama](https://ollama.com)), which the app installs for you from **Set up the AI**; only the PC's owner or the admin can start that.
+Requirements: Python 3.12 (standard library only, nothing to `pip install`).
 
 Tailscale also gives your PC an HTTPS address, which Android needs for the full web-app install experience and offline mode.
 
@@ -92,14 +90,14 @@ Accounts, decks, collections and settings are stored online in a free [Supabase]
 `config.json` (created on first run; add `"auto_update": false` to stop automatic updates):
 
 ```json
-{ "host": "0.0.0.0", "port": 8765, "invite_code": "…", "ollama_url": "http://127.0.0.1:11434", "model": "qwen3:8b", "allow_signup": true }
+{ "host": "0.0.0.0", "port": 8765, "invite_code": "…", "allow_signup": true }
 ```
 
 Set `"host": "127.0.0.1"` to make it reachable only from this PC, or `"allow_signup": false` once everyone has an account.
 
 ## Online edition (GitHub Pages)
 
-A public edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder, accounts and collections, solo, hot-seat and room-code online play, and a **Download** page for the app. Only the AI assistant needs the app on a PC.
+A public edition runs at **https://nickllages.github.io/mlptcg-site/** (repo `nickllages/mlptcg-site`, a separate repo holding just the built site). It has the card database with prices, consensus, top decks, the deck builder, accounts and collections, solo, hot-seat and room-code online play, and a **Download** page for the app.
 
 To publish an update after changing the app or data, run one command:
 
@@ -122,10 +120,6 @@ eBay keys (free): sign up at developer.ebay.com, create a **Production** keyset,
 
 Listings with "lot", "signed", "graded", "Chinese", "sealed" and similar words are ignored; titles with "Shining", "※" or "alt art" count toward the ※ printing. A card needs at least 2 matching listings to get an eBay price. Mercari and CoolStuffInc aren't collected automatically: Mercari's terms forbid it, and CoolStuffInc was offline when this was written. Cards show a price chip when they're SR or higher; the Cards tab can filter to SR+ and sort by price; the builder and collection show an estimated value.
 
-## Assistant: building decks with you
-
-Ask it to combine or rework decks with a twist, e.g. "combine a Hearth's Warming Eve deck with a Rarity plan control deck". It plans the Main Character, Story and a ranked card list with reasons, then the assistant window in the Deck Builder walks you through it card by card (Add, Add 1, Skip, Alternative, Why?, Add the rest). It also answers questions about using the app.
-
 ## Refreshing the card and deck data
 
 The data in `data/` was collected on 1 December 2026 from [PonyRec](https://ponyrec.net) (cards, images, 272 public decks) and [DreamTCG](https://dreamtcg.vercel.app) (English effect text, 67 tournament decks). The collection scripts are in `scripts/collect/`. After updating `data/*.json`, restart the server; `web/data.js` is rebuilt automatically.
@@ -134,10 +128,9 @@ The data in `data/` was collected on 1 December 2026 from [PonyRec](https://pony
 
 ```
 server/app.py      HTTP server, accounts, decks, collection API (SQLite)
-server/engine.py   card search, replacement finder, strategy deck search, deck analysis
-server/ai.py       Ollama tool-calling assistant + built-in fallback
+server/engine.py   replacement finder and buildable decks
+server/tools.py    engine tools the web app calls (the replacement finder)
 server/updater.py  automatic updates for the PC app from GitHub
-server/ai_setup.py one-click install of the optional local AI (Ollama + model)
 web/               the app (index.html, app.js, styles.css, sprites/, icons/, manifest, service worker)
 web/cloud.js       online accounts (Supabase REST, no SDK)
 cloud/             Supabase schema and the relay-login Edge Function

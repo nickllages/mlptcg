@@ -56,7 +56,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MLPTCG connects to the MLPTCG server on your PC for your account, collection, the assistant and online games.</string>
+	<string>MLPTCG connects to the MLPTCG server on your PC for your account, collection and online games.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
