@@ -773,3 +773,10 @@ details.logbox .log{margin-top:7px}
 .tut.pos-right{width:min(380px,calc(100vw - var(--insp-w) - 24px))}
 .sim-full.upright .tut.pos-right,.sim-full.upright.phone .tut.pos-right{left:12px;right:auto;width:calc(100vw - 24px)}
 .tut.pos-left{width:max(min(300px,calc(100vw - 24px)),calc(var(--insp-w) - 16px))}
+
+/* Boosting: "Undo last boost" sits on the same line as the finish button */
+.boostrow{display:flex;gap:8px;align-items:stretch}
+.boostrow > .bigbtn{flex:1 1 0;min-width:0;width:auto}
+.sim-side .boostrow > .undoboost,.boostrow > .undoboost{display:block;flex:0 1 auto;width:auto;margin-top:0;white-space:normal;line-height:1.2}
+/* Several Items on one Character fan out behind it */
+.slot .itm{margin-left:calc(var(--ii, 0) * 18px)}

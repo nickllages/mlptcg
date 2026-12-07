@@ -96,7 +96,7 @@ function parseAct(cl) {
   cl = cl.trim(); let m;
   if ((m = cl.match(/^(?:it|they|this Character) gets? ([+-]\d+) Inspiration until the end of (this Contact|turn)$/i))) return {a: /Contact/i.test(m[2]) ? "cmod" : "mod", n: +m[1]};
   if ((m = cl.match(/^put (\d+) Treat on (?:it|them|each of them)(?: separately)?$/i))) return {a: "tok", k: "Treat"};
-  if ((m = cl.match(/^put (\d+) 「([^」]+)」(?: or 「[^」]+」)? on (?:it|them|each of them)(?: separately)?$/i))) return {a: "tok", k: m[2]};
+  if ((m = cl.match(/^put (\d+) 「([^」]+)」(?: or 「([^」]+)」)? on (?:it|them|each of them)(?: separately)?$/i))) return m[3] ? {a: "tok", k: m[2], alt: m[3]} : {a: "tok", k: m[2]};
   if (/^Remove the Treat on (?:it|them|this Character)$/i.test(cl)) return {a: "untreat"};
   if (/^(?:choose 1 Present on (?:it|that Character|this Character), )?Unwrap it$/i.test(cl)) return {a: "unwrap"};
   if ((m = cl.match(/^then if (?:that|this) Character has Inspiration (\d+) or more, draw (\d+) cards?$/i))) return {a: "ifinsp", n: +m[1], ops: [{t: "draw", n: +m[2]}]};
@@ -331,6 +331,19 @@ function parsePassive(s) {
   return null;
 }
 const PARSED = new Map();
+/* "put 1 「A's Present」 or 「B's Present」 on it": the player picks which one first, then the target. */
+function splitAlts(o) {
+  const fix = ops => ops.map(op => {
+    if (!op || typeof op !== "object") return op;
+    if (op.ops) op.ops = fix(op.ops);
+    if (op.options) op.options.forEach(x => { x.ops = fix(x.ops); });
+    const a = op.t === "pick" && op.acts && op.acts.find(x => x.alt);
+    if (!a) return op;
+    const pick = k => Object.assign({}, op, {acts: op.acts.map(x => x === a ? {a: "tok", k} : x)});
+    return {t: "choose", n: 1, options: [a.k, a.alt].map(k => ({label: `Put ${k}`, text: (op.label || "").replace(/「[^」]+」 or 「[^」]+」/, `「${k}」`), ops: [pick(k)]}))};
+  });
+  for (const k of Object.keys(o)) if (Array.isArray(o[k])) o[k] = fix(o[k]);
+}
 function parse(id) {
   const k = key(id);
   if (PARSED.has(k)) return PARSED.get(k);
@@ -343,7 +356,8 @@ function parse(id) {
   t = t.replace(/Adorned Character gains:?\s*["“]([^"”]+)["”]\.?/g, (m0, inner) => { grants.push(inner); return ""; });
   t = t.replace(/Adorned Character gains:\s*([\s\S]+)$/, (m0, inner) => { grants.push(inner); return ""; });
   const out = parseText(t, cc.type);
-  if (grants.length) { out.grant = parseText(grants.join(" "), "character"); out.auto += out.grant.auto; out.manual += out.grant.manual; }
+  splitAlts(out);
+  if (grants.length) { out.grant = parseText(grants.join(" "), "character"); splitAlts(out.grant); out.auto += out.grant.auto; out.manual += out.grant.manual; }
   PARSED.set(k, out);
   return out;
 }
@@ -494,12 +508,16 @@ let CHAR_NAMES = null;
 function charNames() {
   if (CHAR_NAMES) return CHAR_NAMES;
   const n = {}; for (const id of Object.keys(C)) { const c = C[id]; if (c && c.type === "character" && !String(id).startsWith("※")) n[c.name] = (n[c.name] || 0) + 1; }
-  return (CHAR_NAMES = new Set(Object.keys(n).filter(k => n[k] >= 2)));
+  CHAR_NAMES = new Set(Object.keys(n).filter(k => n[k] >= 2)); CHAR_NAMES.all = new Set(Object.keys(n));
+  return CHAR_NAMES;
 }
+/* The card data lists printed traits together with names the card's text only mentions ("If there is any 「Flim」..."),
+   so a mentioned Character name is never one of its own traits (Flam isn't a Flim, Spike isn't a Twilight Sparkle). */
 function traits(c) {
   if (c.type === "event" || c.type === "item") return [];
-  const names = charNames();
-  const kw = (c.kw || []).filter(k => k === c.name || (c.name || "").includes(k) || !names.has(k));
+  const names = charNames(), t = txt(c) || "";
+  const mentioned = k => t.includes(`「${k}」`) || t.includes(`[${k}]`);
+  const kw = (c.kw || []).filter(k => k === c.name || (c.name || "").includes(k) || !(names.has(k) || (names.all.has(k) && mentioned(k))));
   return kw.some(k => /^(Pegasus|Unicorn|Earth Pony|Alicorn)$/.test(k)) ? kw.filter(k => k !== "Pet") : kw;
 }
 function matches(g, seat, card, d, slot) {
@@ -517,7 +535,7 @@ function matches(g, seat, card, d, slot) {
   if (d.untapped && (slot ? slot.tapped : card.t)) return false;
   if (d.tapped && !(slot ? slot.tapped : card.t)) return false;
   if (d.treat && !(slot && slot.tok && slot.tok.Treat)) return false;
-  if (d.adorned && !(slot && slot.item)) return false;
+  if (d.adorned && !itemsOf(slot).length) return false;
   if (d.tok && !hasTok(slot, d.tok)) return false;
   if (d.notok && hasTok(slot, d.notok)) return false;
   if (d.hasBoost && !parse(card.id).boost.length) return false;
@@ -528,7 +546,7 @@ const slotFor = (d, s) => (d.insMax != null || d.insMin != null) ? null : s;
 function countIn(g, seat, zone, d, exceptU) {
   const P = g.p[seat];
   if (zone === "adv") {
-    if (d.adorning) return P.adv.filter(s => s && s.item).length;
+    if (d.adorning) return P.adv.reduce((n, s) => n + itemsOf(s).length, 0);
     return P.adv.filter(s => s && s.c.u !== exceptU && matches(g, seat, s.c, d, INSP_DEPTH > 1 ? slotFor(d, s) : s)).length;
   }
   if (zone === "rest") return P.rest.filter(c => matches(g, seat, c, d)).length;
@@ -542,7 +560,8 @@ function countSide(g, seat, side, zone, d, exceptU) {
   if (side === "both") return countIn(g, seat, zone, d, exceptU) + countIn(g, other(seat), zone, d, exceptU);
   return countIn(g, side === "rival" ? other(seat) : seat, zone, d, exceptU);
 }
-const passivesOf = slot => parse(slot.c.id).passive.concat(slot.item && parse(slot.item.id).grant ? parse(slot.item.id).grant.passive : []);
+// A Character's own always-on effects, plus any its Item grants it and any aura the Item itself has ("Other Characters ... get +1").
+const passivesOf = slot => parse(slot.c.id).passive.concat(...itemsOf(slot).map(it => { const ip = parse(it.id); return (ip.grant ? ip.grant.passive : []).concat(ip.passive.filter(p => p.p === "aura")); }));
 function turnOk(g, seat, t) { return !t || (t === "mine" ? g.active === seat : g.active !== seat); }
 /* Is a passive's lead-in condition met? seat = the card's owner, slot = the card in play (null for a card in hand). */
 function condOk(g, seat, slot, p) {
@@ -551,7 +570,7 @@ function condOk(g, seat, slot, p) {
   const c = p.cond; if (!c) return true;
   if (c.k === "upturn") return g.p[seat].upTurn === g.turn;
   if (c.k === "treat") return !!(slot && slot.tok && slot.tok.Treat);
-  if (c.k === "adorned") return !!(slot && slot.item);
+  if (c.k === "adorned") return itemsOf(slot).length > 0;
   if (c.k === "count") { const n = countSide(g, seat, c.side, c.zone, c.what, c.other && slot ? slot.c.u : null); return c.none ? n === 0 : n >= c.n; }
   if (c.k === "emptyslot") return g.p[seat].adv.some(x => !x) !== !!c.none;
   if (c.k === "moreplans") return g.p[other(seat)].plans.filter(Boolean).length > g.p[seat].plans.filter(Boolean).length;
@@ -583,10 +602,10 @@ function passiveInsp(g, seat, slot, c) {
       const hits = s === seat ? p.side !== "rival" : p.side === "rival" || p.side === "both";
       if (hits && condOk(g, s, s2, p) && matches(g, seat, slot.c, p.what, slotFor(p.what, slot))) v += p.amt;
     }
-    if (s === seat && s2.item && Math.abs(col - g.p[s].adv.indexOf(slot)) === 1)
-      for (const p of parse(s2.item.id).passive) if (p.p === "adjacent" && condOk(g, s, s2, p)) v += p.amt;
+    if (s === seat && Math.abs(col - g.p[s].adv.indexOf(slot)) === 1)
+      for (const it of itemsOf(s2)) for (const p of parse(it.id).passive) if (p.p === "adjacent" && condOk(g, s, s2, p)) v += p.amt;
   });
-  if (slot.item) for (const p of parse(slot.item.id).passive) {
+  for (const it of itemsOf(slot)) for (const p of parse(it.id).passive) {
     if ((p.p !== "adorn" && p.p !== "adorneach") || !condOk(g, seat, slot, p)) continue;
     if (p.cost) { const cc = c.cost || 0; if (p.cost.dir === "less" ? cc > p.cost.lim : cc < p.cost.lim) continue; }
     v += p.p === "adorneach" ? p.amt * countSide(g, seat, p.side || "self", p.zone, p.what) : p.amt;
@@ -609,7 +628,7 @@ function locate(g, u) {
   for (let s = 0; s < 2; s++) {
     const P = g.p[s];
     for (const z of ["hand", "main", "sdeck", "rest", "scenes"]) { const i = P[z].findIndex(c => c.u === u); if (i >= 0) return {s, z, i, card: P[z][i]}; }
-    for (let col = 0; col < 3; col++) { const sl = P.adv[col]; if (!sl) continue; if (sl.c.u === u) return {s, z: "adv", col, card: sl.c, slot: sl}; if (sl.item && sl.item.u === u) return {s, z: "item", col, card: sl.item, slot: sl}; }
+    for (let col = 0; col < 3; col++) { const sl = P.adv[col]; if (!sl) continue; if (sl.c.u === u) return {s, z: "adv", col, card: sl.c, slot: sl}; const it = itemsOf(sl).find(x => x.u === u); if (it) return {s, z: "item", col, card: it, slot: sl}; }
     const pi = P.plans.findIndex(c => c && c.u === u); if (pi >= 0) return {s, z: "plan", i: pi, card: P.plans[pi]};
   }
   const ri = (g.res || []).findIndex(c => c.u === u); if (ri >= 0) return {s: g.res[ri].owner, z: "res", i: ri, card: g.res[ri]};
@@ -619,13 +638,19 @@ function detach(g, u) {
   const L = locate(g, u); if (!L) return null;
   const P = g.p[L.s];
   if (["hand", "main", "sdeck", "rest", "scenes"].includes(L.z)) { const c = P[L.z].splice(L.i, 1)[0]; delete c.t; delete c.f; return {card: c, from: L}; }
-  if (L.z === "adv") { P.adv[L.col] = null; if (L.slot.item) P.rest.push(L.slot.item); return {card: L.slot.c, from: L}; }
-  if (L.z === "item") { L.slot.item = null; return {card: L.card, from: L}; }
+  if (L.z === "adv") { P.adv[L.col] = null; P.rest.push(...itemsOf(L.slot)); return {card: L.slot.c, from: L}; }
+  if (L.z === "item") { dropItem(L.slot, L.card.u); return {card: L.card, from: L}; }
   if (L.z === "plan") { P.plans[L.i] = null; return {card: L.card, from: L}; }
   if (L.z === "res") { const c = g.res.splice(L.i, 1)[0]; delete c.owner; return {card: c, from: L}; }
   return null;
 }
-const newSlot = card => ({c: card, item: null, tok: {}, mod: 0, cmod: 0, tapped: false, prot: false});
+const newSlot = card => ({c: card, items: [], tok: {}, mod: 0, cmod: 0, tapped: false, prot: false});
+/* A Character can be Adorned with any number of Items. (Older saved games kept a single "item".) */
+const itemsOf = sl => !sl ? [] : sl.items || (sl.item ? [sl.item] : []);
+function setItems(sl, list) { sl.items = list; delete sl.item; }
+const addItem = (sl, card) => setItems(sl, itemsOf(sl).concat([card]));
+const dropItem = (sl, u) => setItems(sl, itemsOf(sl).filter(x => x.u !== u));
+function itemAt(g, s, u) { const P = g.p[s]; for (let col = 0; col < 3; col++) { const sl = P.adv[col]; const it = sl && itemsOf(sl).find(x => x.u === u); if (it) return {sl, col, it}; } return null; }
 
 /* ================= Effects queue ================= */
 function queue(g, seat, card, kind, front) {
@@ -639,7 +664,7 @@ function slotByU(g, u) { for (let s = 0; s < 2; s++) for (let c = 0; c < 3; c++)
 function candidates(g, e, op) {
   if (op.who === "both") return candidates(g, e, Object.assign({}, op, {who: "self"})).concat(candidates(g, e, Object.assign({}, op, {who: "rival"})));
   const owner = e.seat, side = op.who === "rival" ? other(owner) : owner, P = g.p[side], out = [];
-  if (op.zone === "adv" && op.what.adorning) P.adv.forEach((sl, col) => { if (sl && sl.item) out.push({z: "item", s: side, col}); });
+  if (op.zone === "adv" && op.what.adorning) P.adv.forEach(sl => { for (const it of itemsOf(sl)) out.push({z: "item", s: side, u: it.u}); });
   else if (op.zone === "adv") P.adv.forEach((sl, col) => { if (sl && !(op.other && sl.c.u === e.card.u) && matches(g, side, sl.c, op.what, sl)) out.push({z: "adv", s: side, col}); });
   if (op.zone === "rest") P.rest.forEach(c => { if (matches(g, side, c, op.what)) out.push({z: "rest", s: side, u: c.u}); });
   if (op.zone === "hand") P.hand.forEach(c => { if (!op.what.type && !op.what.kw.length ? true : matches(g, side, c, op.what)) out.push({z: "hand", s: side, u: c.u}); });
@@ -651,7 +676,7 @@ function candidates(g, e, op) {
 }
 const refKey = r => [r.z, r.s, r.col ?? r.u].join(":");
 // A card's data-ref ("adv:0:2", "hand:1:u12", …) as a target.
-const refOf = ref => { const [z, s, rest] = ref.split(":"); return (z === "adv" || z === "item") ? {z, s: +s, col: +rest} : {z, s: +s, u: rest}; };
+const refOf = ref => { const [z, s, rest] = ref.split(":"); return z === "adv" ? {z, s: +s, col: +rest} : {z, s: +s, u: rest}; };
 function applyActs(g, e, op, refs) {
   if (op.acts.some(a => a.a === "swap2")) {
     if (refs.length === 2 && refs[0].z === "adv" && refs[1].z === "adv" && refs[0].s === refs[1].s) { swapSlots(g, refs[0].s, refs[0].col, refs[1].col); log(g, e.seat, "The two Characters switched positions."); }
@@ -662,10 +687,10 @@ function applyActs(g, e, op, refs) {
     for (const a of op.acts) {
       if (r.z === "item") {
         if (a.a === "drawcost") { const n = e.lastCost || 0; if (n) { draw(g, e.seat, n); log(g, e.seat, `Drew ${n} card${n === 1 ? "" : "s"}.`); } continue; }
-        const sl = g.p[r.s].adv[r.col]; if (!sl || !sl.item) continue; const it = sl.item, nm = CN(it.id).name;
-        if (a.a === "retire" || a.a === "discard") { e.lastCost = CN(it.id).cost || 0; sl.item = null; g.p[r.s].rest.push(it); log(g, e.seat, `${nm} went to the Retirement Area.`); fire(g, "itemrest", {seat: r.s, id: it.id}); }
-        else if (a.a === "hand") { sl.item = null; g.p[r.s].hand.push(it); log(g, e.seat, `${nm} returned to Hand.`); }
-        else if (a.a === "bottom") { sl.item = null; g.p[r.s].main.unshift(it); }
+        const f = itemAt(g, r.s, r.u); if (!f) continue; const {sl, it} = f, nm = CN(it.id).name;
+        if (a.a === "retire" || a.a === "discard") { e.lastCost = CN(it.id).cost || 0; dropItem(sl, it.u); g.p[r.s].rest.push(it); log(g, e.seat, `${nm} went to the Retirement Area.`); fire(g, "itemrest", {seat: r.s, id: it.id}); }
+        else if (a.a === "hand") { dropItem(sl, it.u); g.p[r.s].hand.push(it); log(g, e.seat, `${nm} returned to Hand.`); }
+        else if (a.a === "bottom") { dropItem(sl, it.u); g.p[r.s].main.unshift(it); }
         continue;
       }
       if (r.z === "adv") {
@@ -673,7 +698,7 @@ function applyActs(g, e, op, refs) {
         if (a.a === "mod") { sl.mod += a.n; log(g, e.seat, `${nm} gets ${a.n > 0 ? "+" : ""}${a.n} Inspiration this turn.`); if (a.n < 0) fire(g, "reduced", {seat: r.s, u: sl.c.u}); }
         else if (a.a === "modmoved") { const n = sl.moved ? a.alt : a.n; sl.mod += n; log(g, e.seat, `${nm} gets +${n} Inspiration this turn${sl.moved ? " (it moved this turn)" : ""}.`); }
         else if (a.a === "modeach") { const n = a.n * countIn(g, e.seat, a.zone, a.what); sl.mod += n; log(g, e.seat, `${nm} gets ${n >= 0 ? "+" : ""}${n} Inspiration this turn.`); }
-        else if (a.a === "moveempty") { const P2 = g.p[r.s], to = P2.adv.findIndex(x => !x); if (to >= 0) { P2.adv[to] = sl; P2.adv[r.col] = null; log(g, e.seat, `${nm} moved to another slot.`); movedSlot(g, r.s, sl); } }
+        else if (a.a === "moveempty") { const P2 = g.p[r.s], to = P2.adv.findIndex(x => !x); if (to >= 0) { P2.adv[to] = sl; P2.adv[r.col] = null; log(g, e.seat, `${nm} moved to another slot.`); movedSlot(g, r.s, sl); } else log(g, e.seat, `No empty slot, so ${nm} stays put.`); }
         else if (a.a === "swapself") {
           const me = slotByU(g, e.card.u); if (!me || me.s !== r.s || me.c === r.col) continue;
           swapSlots(g, r.s, me.c, r.col); log(g, e.seat, `${CN(me.sl.c.id).name} switched positions with ${nm}.`);
@@ -685,8 +710,7 @@ function applyActs(g, e, op, refs) {
         else if (a.a === "unwrap") unwrap(g, r.s, sl);
         else if (a.a === "adornthis") {
           const d = detach(g, e.card.u); if (!d) continue;
-          if (sl.item) { g.p[r.s].rest.push(sl.item); fire(g, "itemrest", {seat: r.s, id: sl.item.id}); }
-          sl.item = d.card; log(g, e.seat, `${CN(d.card.id).name} adorned ${nm}.`);
+          addItem(sl, d.card); log(g, e.seat, `${CN(d.card.id).name} adorned ${nm}.`);
         }
         else if (a.a === "ifinsp") { if (inspOf(g, r.s, sl) >= a.n) e.ops.splice(e.i + 1, 0, ...a.ops); else log(g, e.seat, `${nm} has less than ${a.n} Inspiration, so no bonus.`); }
         else if (a.a === "retire") retireSlot(g, r.s, r.col, e.kind === "event" ? "event" : "effect");
@@ -847,8 +871,9 @@ function execOp(g, e, op) {
     case "granttap": { const f = slotByU(g, e.card.u); if (f) { f.sl.gtap = {turn: g.turn, ops: op.ops}; log(g, e.seat, `${CN(f.sl.c.id).name} gains a [Tap] ability this turn.`); } return "done"; }
     case "selfitemrest": {
       const f = slotByU(g, e.card.u);
-      if (!f || !f.sl.item || !matches(g, e.seat, f.sl.item, op.what)) { log(g, e.seat, "There's no matching Item on this Character."); return "done"; }
-      const it = f.sl.item; f.sl.item = null; P.rest.push(it); log(g, e.seat, `${CN(it.id).name} went to the Retirement Area.`); fire(g, "itemrest", {seat: e.seat, id: it.id});
+      const it = f && itemsOf(f.sl).find(x => matches(g, e.seat, x, op.what));
+      if (!it) { log(g, e.seat, "There's no matching Item on this Character."); return "done"; }
+      dropItem(f.sl, it.u); P.rest.push(it); log(g, e.seat, `${CN(it.id).name} went to the Retirement Area.`); fire(g, "itemrest", {seat: e.seat, id: it.id});
       e.ops.splice(e.i + 1, 0, ...op.ops); return "done";
     }
     case "reveal": {
@@ -919,7 +944,9 @@ function finishPick(g, skip) {
       const col = P.adv.findIndex(x => !x), take = !skip && pk.chosen.includes(c.u);
       if (take && pk.op.to === "adv" && col >= 0) { P.adv[col] = newSlot(c); log(g, pk.owner, `${CN(c.id).name} moved to the Adventure Area.`); }
       else if (take && pk.op.to === "scene") { c.f = false; c.t = !!pk.op.tapped; P.scenes.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to the Scene Area${c.t ? ", tapped" : ""}.`); }
-      else if (take) { P.hand.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to Hand.`); }
+      else if (take && pk.op.to !== "adv") { P.hand.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to Hand.`); }
+      else if (take && pk.op.rest === "rest") { P.rest.push(c); log(g, pk.owner, `No empty slot for ${CN(c.id).name}, so it goes to the Retirement Area with the rest.`); }
+      else if (take) { if (pk.op.rest === "top") pile.push(c); else pile.unshift(c); log(g, pk.owner, `No empty slot for ${CN(c.id).name}, so it goes back to the Deck with the rest.`); }
       else if (pk.op.rest === "rest") P.rest.push(c); else if (pk.op.rest === "top") pile.push(c); else pile.unshift(c);
     }
   }
@@ -934,7 +961,7 @@ function fire(g, ev, info) {
     g.p[s].adv.forEach(sl => {
       if (!sl) return;
       const srcs = [[parse(sl.c.id).trig, false]];
-      if (sl.item) { const ip = parse(sl.item.id); srcs.push([ip.trig, true]); if (ip.grant) srcs.push([ip.grant.trig, false]); }
+      for (const it of itemsOf(sl)) { const ip = parse(it.id); srcs.push([ip.trig, true]); if (ip.grant) srcs.push([ip.grant.trig, false]); }
       for (const [list, fromItem] of srcs) for (const t of list || []) {
         if (t.ev !== ev || !trigHits(g, s, sl, t, info, fromItem)) continue;
         if (t.once) { sl.fired = sl.fired || {}; const k = ev + ":" + g.turn; if (sl.fired[k]) continue; sl.fired[k] = 1; }
@@ -1004,10 +1031,10 @@ function retireSlot(g, seat, col, how) {
   const nm = CN(sl.c.id).name;
   if (how === "contact" && sl.prot) { log(g, seat, `${nm} won't Retire in Contact.`); return false; }
   for (const p of passivesOf(sl)) if (p.p === "prot" && (p.how === how || (p.how === "event" && how === "event")) && condOk(g, seat, sl, p)) { log(g, seat, `${nm} won't Retire ${how === "contact" ? "in Contact" : "by an Event's effect"}.`); return false; }
-  if (sl.item) {
-    const sv = parse(sl.item.id).passive.find(p => p.p === "itemsave" && (how === "contact" || !p.contact));
+  for (const it of itemsOf(sl)) {
+    const sv = parse(it.id).passive.find(p => p.p === "itemsave" && (how === "contact" || !p.contact));
     if (sv) {
-      const it = sl.item; P.rest.push(it); sl.item = null;
+      P.rest.push(it); dropItem(sl, it.u);
       log(g, seat, `${CN(it.id).name} went to the Retirement Area instead of ${nm}.`);
       fire(g, "itemrest", {seat, id: it.id});
       if (sv.ops && sv.ops.length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "trigger", ops: sv.ops.slice(), i: 0});
@@ -1016,19 +1043,18 @@ function retireSlot(g, seat, col, how) {
   }
   if (how === "contact") {
     const saver = P.adv.find(s2 => s2 && s2 !== sl && passivesOf(s2).some(p => p.p === "savehand"));
-    if (saver) { P.adv[col] = null; if (sl.item) P.rest.push(sl.item); P.hand.push(sl.c); log(g, seat, `${nm} returned to Hand instead of Retiring (${CN(saver.c.id).name}).`); return true; }
+    if (saver) { P.adv[col] = null; P.rest.push(...itemsOf(sl)); P.hand.push(sl.c); log(g, seat, `${nm} returned to Hand instead of Retiring (${CN(saver.c.id).name}).`); return true; }
   }
   P.adv[col] = null;
-  if (sl.item) P.rest.push(sl.item);
+  P.rest.push(...itemsOf(sl));
   P.rest.push(sl.c);
   // Remember its Presents for a moment, for [Farewell] effects that pass them on ("Deliver Present").
   const pres = Object.keys(sl.tok || {}).filter(isPresent); if (pres.length) { g.leftToks = g.leftToks || {}; g.leftToks[sl.c.u] = pres; }
   log(g, seat, `${nm} retired${how === "contact" ? " in Contact" : ""}.`);
   queue(g, seat, sl.c, "farewell");
-  const gr = sl.item && parse(sl.item.id).grant;
-  if (gr && gr.farewell.length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "farewell", ops: gr.farewell.slice(), i: 0});
+  for (const it of itemsOf(sl)) { const gr = parse(it.id).grant; if (gr && gr.farewell.length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind: "farewell", ops: gr.farewell.slice(), i: 0}); }
   if (how === "contact") {
-    if (sl.item) for (const t of parse(sl.item.id).trig) if (t.ev === "retirecontact" && t.who === "adorned") pushTrig(g, seat, sl.c, t, {u: sl.c.u});
+    for (const it of itemsOf(sl)) for (const t of parse(it.id).trig) if (t.ev === "retirecontact" && t.who === "adorned") pushTrig(g, seat, sl.c, t, {u: sl.c.u});
     fire(g, "retirecontact", {seat, id: sl.c.id, u: sl.c.u});
   }
   return true;
@@ -1044,7 +1070,7 @@ function payHarmony(g, seat, n) {
    The card being used doesn't count itself (an Event is no longer in hand once played). */
 function onlyCondOk(g, seat, p, selfU, slot) {
   const me = g.p[seat], riv = g.p[other(seat)];
-  if (p.adorned) return !!(slot && slot.item);
+  if (p.adorned) return itemsOf(slot).length > 0;
   if (p.empty) return me.adv.some(x => !x);
   if (p.cmp === "plan") return riv.plans.filter(Boolean).length > me.plans.filter(Boolean).length;
   if (p.cmp === "hand") return me.hand.filter(c => c.u !== selfU).length < riv.hand.length;
@@ -1114,8 +1140,7 @@ function playCard(g, seat, u, target, prepaid) {
   if (c.type === "character") { P.adv[target] = newSlot(d.card); log(g, seat, `Played ${c.name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); fire(g, "enter", {seat, u: d.card.u}); }
   else if (c.type === "item") {
     const sl = P.adv[target];
-    if (sl.item) { const old = sl.item; P.rest.push(old); log(g, seat, `${CN(old.id).name} went to the Retirement Area.`); fire(g, "itemrest", {seat, id: old.id}); }
-    sl.item = d.card; log(g, seat, `${c.name} adorned ${CN(sl.c.id).name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); fire(g, "adorn", {seat, u: sl.c.u});
+    addItem(sl, d.card); log(g, seat, `${c.name} adorned ${CN(sl.c.id).name} (${cost} Harmony).`); queue(g, seat, d.card, "appear"); fire(g, "adorn", {seat, u: sl.c.u});
   }
   else if (c.type === "event") {
     d.card.owner = seat; g.res = g.res || []; g.res.push(d.card);
@@ -1130,7 +1155,7 @@ function playCard(g, seat, u, target, prepaid) {
 /* The ops an activated ability runs: the Character's own, else one its Item grants, else a [Tap] ability it gained. */
 function abilOps(g, sl, kind) {
   const own = parse(sl.c.id)[kind]; if (own && own.length) return own;
-  const gr = sl.item && parse(sl.item.id).grant; if (gr && gr[kind] && gr[kind].length) return gr[kind];
+  for (const it of itemsOf(sl)) { const gr = parse(it.id).grant; if (gr && gr[kind] && gr[kind].length) return gr[kind]; }
   if (kind === "tap" && sl.gtap && sl.gtap.turn === g.turn) return sl.gtap.ops;
   return [];
 }
@@ -1167,8 +1192,8 @@ function tapAbility(g, seat, col, kind) {
   if (kind === "tap") sl.tapped = true;
   log(g, seat, `${CN(sl.c.id).name} used its ${kind === "tap" ? "[Tap]" : kind === "dact" ? "[Discard]" : "[Remove the Treat]"} ability.`);
   if (!queue(g, seat, sl.c, kind)) {
-    const gr = sl.item && parse(sl.item.id).grant;
-    if (gr && gr[kind].length) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind, ops: gr[kind].slice(), i: 0});
+    const gr = itemsOf(sl).map(it => parse(it.id).grant).find(x => x && x[kind].length);
+    if (gr) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind, ops: gr[kind].slice(), i: 0});
     else if (kind === "tap" && sl.gtap && sl.gtap.turn === g.turn) g.q.push({id: rid(), seat, card: {u: sl.c.u, id: sl.c.id}, kind, ops: sl.gtap.ops.slice(), i: 0});
   }
   return null;
@@ -1639,7 +1664,7 @@ function slotHtml(seat, col) {
     const base = CN(sl.c.id).insp || 0, v = inspOf(g, seat, sl);
     inner = cardHtml(sl.c, seat, {tap: sl.tapped, drag: true, ref: rk, cls: pk.has(rk) ? (ch.has(rk) ? "sel" : "") : ""})
       + `<span class="ins ${v > base ? "up" : v < base ? "down" : ""}" title="Inspiration">${v}</span>`
-      + (sl.item ? `<div class="itm" title="${esc(CN(sl.c.id).name)} is Adorned with ${esc(CN(sl.item.id).name)}">${cardHtml(sl.item, seat, {cls: (pk.has(`item:${seat}:${col}`) ? (ch.has(`item:${seat}:${col}`) ? "sel" : "drop-ok") : ""), drag: true, ref: `item:${seat}:${col}`})}</div>` : "")
+      + itemsOf(sl).map((it, ii, all) => { const ir = `item:${seat}:${it.u}`; return `<div class="itm" style="--ii:${ii - (all.length - 1) / 2}" title="${esc(CN(sl.c.id).name)} is Adorned with ${esc(CN(it.id).name)}">${cardHtml(it, seat, {cls: (pk.has(ir) ? (ch.has(ir) ? "sel" : "drop-ok") : ""), drag: true, ref: ir})}</div>`; }).join("")
       + Object.keys(sl.tok || {}).map((t, i) => `<span class="treat" style="top:${-8 + i * 20}px">${esc(t)}</span>`).join("")
       + (sl.prot ? `<span class="tapflag">Protected</span>` : "")
       + (sl.cmod ? `<span class="bst" title="Inspo Boost for this Contact">${sl.cmod > 0 ? "+" : ""}${sl.cmod} boost</span>` : "")
@@ -1648,7 +1673,7 @@ function slotHtml(seat, col) {
           return canTap ? `<button class="abil" data-abil="tap:${seat}:${col}" title="Use this Character's [Tap] ability">Ability</button>` : canAct2 ? `<button class="abil" data-abil="act:${seat}:${col}" title="Remove its Treat to use the ability">Ability</button>` : canD ? `<button class="abil" data-abil="dact:${seat}:${col}" title="Discard a card to use the ability">Ability</button>` : ""; })();
   }
   const tt = TT.has(rk);
-  return `<div class="slot ${sl ? "filled" : ""} ${sl && sl.item ? "has-item" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
+  return `<div class="slot ${sl ? "filled" : ""} ${itemsOf(sl).length ? "has-item" : ""} ${cur ? "cur" : ""} ${pk.has(rk) || tt ? "drop-ok" : ""} ${tt ? "target" : ""}" data-drop="adv:${seat}:${col}" data-ref="${rk}"><span class="ord" title="Contact order">${ord}</span>${inner}${tt && !sl ? `<span class="tgt">Tap to place</span>` : ""}</div>`;
 }
 function sideHtml(seat, isOpp) {
   const g = G, P = g.p[seat];
@@ -1696,7 +1721,7 @@ function logNames(g) {
   const ids = new Set(), add = c => { if (c && c.id) ids.add(c.id); };
   for (const P of g.p) {
     for (const z of ["main", "hand", "rest", "sdeck", "scenes", "plans"]) (P[z] || []).forEach(add);
-    (P.adv || []).forEach(sl => { if (sl) { add(sl.c); add(sl.item); } });
+    (P.adv || []).forEach(sl => { if (sl) { add(sl.c); itemsOf(sl).forEach(add); } });
     if (P.mc) ids.add(P.mc);
   }
   (g.res || []).forEach(add);
@@ -1949,7 +1974,7 @@ function contactHtml() {
   const label = last ? "Resolve Contact" : b.flips[bs] ? "Done boosting" : "No boost";
   const help = can ? `Inspo Boost: click a highlighted face-up Scene to flip it (only Scenes that can boost ${esc(CN((bs === a ? A : O).c.id).name)}). Each boost applies right away.${bs === a && !last ? ` ${esc(nameOf(o))} boosts after you, and you can't add more once they start.` : ""}` : `You have no Inspo Boost that can boost ${esc(CN((bs === a ? A : O).c.id).name)}.`;
   const undo = canUndoBoost(g, bs) ? `<button class="sbtn undoboost" data-do="undoboost" title="Take back your last Inspo Boost (only until you hand over)">↶ Undo last boost</button>` : "";
-  return head + note + `<p style="margin:0 0 8px;font-size:12px">${help}</p><button class="sbtn go bigbtn" data-do="contact">${label}</button>${undo}`;
+  return head + note + `<p style="margin:0 0 8px;font-size:12px">${help}</p><div class="boostrow"><button class="sbtn go bigbtn" data-do="contact">${label}</button>${undo}</div>`;
 }
 function selActions() {
   if (!SEL || !G) return "";
@@ -2640,7 +2665,7 @@ function confirmLeaveModal() {
 }
 function rebuildDeck(P) {
   const d = {name: P.deckName, mc: P.mc, main: {}, scene: {}, story: {}};
-  const all = [...P.main, ...P.hand, ...P.rest, ...P.plans.filter(Boolean), ...P.adv.flatMap(s => s ? [s.c, s.item].filter(Boolean) : []), ...((G.res || []).filter(c => c.owner === G.p.indexOf(P)))];
+  const all = [...P.main, ...P.hand, ...P.rest, ...P.plans.filter(Boolean), ...P.adv.flatMap(s => s ? [s.c, ...itemsOf(s)] : []), ...((G.res || []).filter(c => c.owner === G.p.indexOf(P)))];
   for (const c of all) { const t = CN(c.id).type; if (t === "scene") d.scene[c.id] = (d.scene[c.id] || 0) + 1; else if (t !== "story" && t !== "main-character") d.main[c.id] = (d.main[c.id] || 0) + 1; }
   for (const c of [...P.sdeck, ...P.scenes]) d.scene[c.id] = (d.scene[c.id] || 0) + 1;
   for (const s of P.story) d.story[s] = 1;

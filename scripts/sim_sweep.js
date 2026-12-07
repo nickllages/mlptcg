@@ -17,7 +17,7 @@ window.runSweep = function () {
     for (const s of [0, 1]) {
       const p = g.p[s];
       p.adv = [uni, peg, ep].map(id => T.newSlot(T.mkCard(id)));
-      p.adv[0].tok.Treat = 1; p.adv[1].item = T.mkCard(itId);
+      p.adv[0].tok.Treat = 1; p.adv[1].items = [T.mkCard(itId)];
       while (p.scenes.length < 7 && p.sdeck.length) { const sc = p.sdeck.pop(); sc.t = false; sc.f = p.scenes.length % 2 === 1; p.scenes.push(sc); }
       p.rest.push(T.mkCard(evId), T.mkCard(itId), T.mkCard(uni));
       while (p.hand.length < 5 && p.main.length) p.hand.push(p.main.pop());
@@ -27,7 +27,7 @@ window.runSweep = function () {
     const kws = id ? [...new Set([...(txt(C[id]) || "").matchAll(/[「\[]([^」\]]+)[」\]]/g)].map(m => m[1]))] : [];
     let col = 0;
     for (const kw of kws) { const m = findChar(g, kw); if (!m) continue; if (col < 2) { g.p[0].adv[col] = T.newSlot(T.mkCard(m)); g.p[1].adv[col] = T.newSlot(T.mkCard(m)); col++; } g.p[0].rest.push(T.mkCard(m)); g.p[0].hand.push(T.mkCard(m)); }
-    g.p[0].adv[0].tok.Treat = 1; g.p[0].adv[0].tok.Present = 1; g.p[0].adv[0].hadTreat = true; g.p[0].adv[1].item = T.mkCard(itId);
+    g.p[0].adv[0].tok.Treat = 1; g.p[0].adv[0].tok.Present = 1; g.p[0].adv[0].hadTreat = true; g.p[0].adv[1].items = [T.mkCard(itId)];
     return g;
   }
   const snap = g => JSON.stringify(g, (k, v) => (k === "log" || k === "reveal" || k === "created" || k === "ts") ? undefined : v);
@@ -53,13 +53,13 @@ window.runSweep = function () {
     };
     if (c.type === "character") {
       step("play", (g, setup) => { if (setup) { g.p[0].adv[2] = null; const cd = T.mkCard(id); g.p[0].hand.push(cd); g._u = cd.u; return; } return T.playCard(g, 0, g._u, 2, true); });
-      for (const kind of ["tap", "act", "dact"]) if (p[kind].length) step(kind, (g, setup) => { if (setup) { g.p[0].adv[2] = T.newSlot(T.mkCard(id)); if (kind === "act") g.p[0].adv[2].tok.Treat = 1; g.p[0].adv[2].item = T.mkCard(itId); return; } return T.tapAbility(g, 0, 2, kind); });
+      for (const kind of ["tap", "act", "dact"]) if (p[kind].length) step(kind, (g, setup) => { if (setup) { g.p[0].adv[2] = T.newSlot(T.mkCard(id)); if (kind === "act") g.p[0].adv[2].tok.Treat = 1; g.p[0].adv[2].items = [T.mkCard(itId)]; return; } return T.tapAbility(g, 0, 2, kind); });
       if (p.farewell.length) step("farewell", (g, setup) => { if (setup) { g.p[0].adv[2] = T.newSlot(T.mkCard(id)); g.p[0].adv[2].tok.Present = 1; return; } T.retireSlot(g, 0, 2, "effect"); });
     }
     if (p.preplan.length || /\[Pre-plan\]/.test(txt(c))) step("preplan", (g, setup) => { if (setup) { g.p[1].plans[0] = T.mkCard(id); return; } const before = g.p[1].rest.length; const r = T.disruptPlan(g, 0, 0); return r; });
     if (c.type === "event") step("play", (g, setup) => { if (setup) { const cd = T.mkCard(id); g.p[0].hand.push(cd); g._u = cd.u; return; } return T.playCard(g, 0, g._u, null, true); });
     if (c.type === "item") step("adorn", (g, setup) => {
-      if (setup) { const oa = p.passive.find(x => x.p === "onlyadorn"); if (oa && oa.what.kw[0]) { const mid = Object.keys(C).find(k => C[k].type === "character" && key(k) === k && ((C[k].kw || []).includes(oa.what.kw[0]) || C[k].name === oa.what.kw[0])); if (mid) g.p[0].adv[2] = T.newSlot(T.mkCard(mid)); } g.p[0].adv[2].item = null; const cd = T.mkCard(id); g.p[0].hand.push(cd); g._u = cd.u; return; }
+      if (setup) { const oa = p.passive.find(x => x.p === "onlyadorn"); if (oa && oa.what.kw[0]) { const mid = Object.keys(C).find(k => C[k].type === "character" && key(k) === k && ((C[k].kw || []).includes(oa.what.kw[0]) || C[k].name === oa.what.kw[0])); if (mid) g.p[0].adv[2] = T.newSlot(T.mkCard(mid)); } g.p[0].adv[2].items = []; const cd = T.mkCard(id); g.p[0].hand.push(cd); g._u = cd.u; return; }
       return T.playCard(g, 0, g._u, 2, true); });
     if (c.type === "scene" && p.boost.length) step("boost", (g, setup) => {
       if (setup) { const w = p.boost[0].what || {kw: []}; const want = w.kw && w.kw[0]; const mid = want && Object.keys(C).find(k => C[k].type === "character" && key(k) === k && ((C[k].kw || []).includes(want) || C[k].name === want)); if (mid) g.p[0].adv[0] = T.newSlot(T.mkCard(mid)); g.p[0].adv[0].tok = {};
