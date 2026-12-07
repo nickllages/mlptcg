@@ -15,7 +15,7 @@ const STAGES = ["I", "II", "III", "IV"];
 // Unfinished solo games are no longer kept: clear one saved by an older version.
 try { localStorage.removeItem("hdl-sim-game"); } catch {}
 let RV_SEEN = 0;  // the reveal popup that has already animated in
-const REVEAL_MS = 2000;  // how long a played Event or a revealed Plan stays on screen
+const REVEAL_MS = 1000;  // how long a played Event or a revealed Plan stays on screen
 // Each reveal is shown once per device, timed from when it first appeared here (not from the clock of the device that
 // played it, which can be off in online games). Once it has run its time or been closed it never comes back, even if
 // Undo or a resync brings the same reveal back into the game state.
@@ -1723,9 +1723,10 @@ function dockHtml(me, extra) {
   const g = G, act = g.active;
   if (g.winner != null || covered() || g.phase === "decide" || (g.phase === "mulligan" && decideAnim(g))) return "";
   extra = extra || "";
+  if (mullHere(g)) return extra ? `<div class="pdock">${extra}</div>` : "";
   if (!g.pick && !g.pay && !g.q.length && canAct(act) && (g.phase === "main" || g.phase === "endready")) {
     const end = g.phase === "endready" || g.turn <= 2;
-    return `<div class="pdock">${extra}<button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End<br>turn" : "Contact<small>▸</small>"}</button></div>`;
+    return `<div class="pdock">${extra}<button class="pnext bigbtn" data-do="${g.phase === "main" ? "toexchange" : "endturn"}" title="${end ? "End your turn" : "Go to the Contact Phase"}">${end ? "End turn" : "Contact<small>▸</small>"}</button></div>`;
   }
   const body = promptHtml(me), quiet = !/<button/.test(body);
   if (!quiet && DOCK_MIN === dockKey(g)) return `<div class="pdock">${extra}<button class="pnext show" data-do="dockmin" title="Show what to do next">Show<small>▴</small></button></div>`;
@@ -1860,6 +1861,13 @@ function promptHtml(me) {
 }
 /* Before the first turn: the coin toss or rock-paper-scissors, and its animated reveal (same for both players). */
 const RPS_ICON = {rock: "✊", paper: "✋", scissors: "✌️"};
+/* The opening hand: Keep or Mulligan sits in the middle of the table, so it can't be missed. */
+const mullSeat = g => g.p[g.first].mull == null ? g.first : other(g.first);
+const mullHere = g => g.phase === "mulligan" && !decideAnim(g) && g.winner == null && !covered() && canAct(mullSeat(g));
+function mullHtml() {
+  const g = G; if (!mullHere(g)) return "";
+  return `<div class="decide mullbox" role="dialog" aria-label="Opening hand"><h3>${esc(nameOf(mullSeat(g)))}: opening hand</h3><p>Keep these 5, or put them on the bottom and draw 5 new ones (only once).</p><div class="acts"><button class="sbtn go bigbtn" data-do="keep">Keep hand</button><button class="sbtn bigbtn" data-do="mull">Mulligan</button></div></div>`;
+}
 function decideHtml() {
   const g = G, d = g.decide; if (!d) return "";
   const anim = decideAnim(g);
@@ -1980,6 +1988,7 @@ function boardHtml() {
       ${pickPanelHtml(me)}
       ${clashHtml(me)}
       ${decideHtml()}
+      ${mullHtml()}
       ${g.winner != null ? `<div class="banner-win"><div><h2>${g.winner === me ? "You win!" : esc(nameOf(g.winner)) + " wins"}</h2><p>${esc((g.log.filter(l => l.m.startsWith("🏆")).pop() || {m: ""}).m.replace("🏆 ", ""))}</p>${g.match ? `<p class="match-score">${matchLine(g)}</p>` : ""}<div class="acts" style="justify-content:center;margin-top:12px"><button class="sbtn go" data-do="rematch">${rematchLabel(g)}</button><button class="sbtn" data-do="leave">Leave table</button></div></div></div>` : ""}
     </div>
     <div class="sim-hand" data-drop="hand:${me}">${!g.p[me].hand.length ? `<span class="hint">Your hand is empty.</span>` : covered() || (decideAnim(g) && !NET) || g.phase === "decide" && !NET ? handView(g.p[me]).map(c => cardHtml(c, me, {face: false})).join("") : handView(g.p[me]).map(c => { const why = g.phase === "main" && g.active === me && !g.pick && !g.q.length ? playBlock(g, me, c) : null;
@@ -1999,13 +2008,20 @@ function render() {
   if (G.tut) tutCheck();
   const before = new Map();
   if (SET.anim) $$("[data-u]", r).forEach(el => { const u = el.dataset.u; if (u) before.set(u, el.getBoundingClientRect()); });
-  const logEl = $("#sim-log"); const atBottom = !logEl || logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+  // The game log follows the newest line: it jumps to the bottom whenever something new is logged, and otherwise stays
+  // where it was (so reading back through it isn't interrupted by unrelated redraws).
+  const logEl = $("#sim-log"), logTop = logEl ? logEl.scrollTop : 0, logN = G.log.length;
+  const followLog = !logEl || logN !== render.logN || logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+  render.logN = logN;
   r.innerHTML = boardHtml();
   tutHighlight();
-  const lg = $("#sim-log"); if (lg && atBottom) lg.scrollTop = lg.scrollHeight;
-  fitBoard();  // before the cards start sliding: the slide offsets would count as overflow and shrink the table
+  const logScroll = () => { const l = $("#sim-log"); if (l) l.scrollTop = followLog ? l.scrollHeight : logTop; };
+  logScroll();
+  fitBoard();
+  logScroll();  // the column can change height once the table is sized
+  requestAnimationFrame(logScroll);  // before the cards start sliding: the slide offsets would count as overflow and shrink the table
   // and again once the slides finish and pictures and labels have settled (they can widen a row after the first measure)
-  clearTimeout(render.ft); render.ft = setTimeout(fitBoard, 420);
+  clearTimeout(render.ft); render.ft = setTimeout(() => { fitBoard(); if (followLog) logScroll(); }, 420);
   if (SET.anim && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     $$("[data-u]", r).forEach(el => {
       const prev = before.get(el.dataset.u); if (!prev) return;
@@ -2080,7 +2096,7 @@ function fitBoard() {
   let f = FIT;
   for (let i = 0; i < 8; i++) {
     full.style.setProperty("--scale", f.toFixed(3));
-    const r = fitNeed(full); if (!r) return;
+    const r = fitNeed(full); if (!r) { placeDock(); return; }
     if (r >= 1 && r < 1.02) break;
     f = Math.min(3, Math.max(0.4, f * Math.min(r > 1 ? r : r * 0.995, 1.6)));
   }
@@ -2088,6 +2104,14 @@ function fitBoard() {
   if (fitNeed(full) < 1) f *= 0.96;  // didn't settle: stay safely inside rather than clip a card
   FIT = f;
   full.style.setProperty("--scale", (fill ? f * want : Math.min(want, f)).toFixed(3));
+  placeDock();
+}
+/* The next-step button sits at the right end of the turn bar (halfway down the table), and anything that needs an
+   answer floats just above it: the CSS reads the bar's height from --midy. */
+function placeDock() {
+  const full = $(".sim-full"), ml = full && $(".midline", full); if (!ml) return;
+  const fr = full.getBoundingClientRect(), mr = ml.getBoundingClientRect();
+  full.style.setProperty("--midy", Math.round(mr.top - fr.top + mr.height / 2) + "px");
 }
 let fitT = 0, fitT2 = 0;
 // Fit again once things settle: a big jump (a phone turning sideways) can switch layouts mid-measure.
