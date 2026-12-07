@@ -660,6 +660,14 @@ function queue(g, seat, card, kind, front) {
   if (front && g.q.length) g.q.splice(1, 0, e); else g.q.push(e);
   return true;
 }
+/* A Character put into the Adventure Area by an effect lands in the first free slot, then its owner picks the slot
+   (when there's more than one free). Placing it there isn't a Move, so "when it Moves" abilities don't trigger. */
+function placeAsk(g, s, sl) {
+  const P = g.p[s], cur = P.adv.indexOf(sl); if (cur < 0) return [];
+  const cols = P.adv.map((x, i) => !x || i === cur ? i : -1).filter(i => i >= 0);
+  if (cols.length < 2) return [];
+  return [{t: "choose", title: `Which slot should ${CN(sl.c.id).name} go in?`, options: cols.map(i => ({label: `Slot ${i + 1}`, text: "", ops: i === cur ? [] : [{t: "place", u: sl.c.u, col: i}]}))}];
+}
 function slotByU(g, u) { for (let s = 0; s < 2; s++) for (let c = 0; c < 3; c++) { const sl = g.p[s].adv[c]; if (sl && sl.c.u === u) return {s, c, sl}; } return null; }
 function candidates(g, e, op) {
   if (op.who === "both") return candidates(g, e, Object.assign({}, op, {who: "self"})).concat(candidates(g, e, Object.assign({}, op, {who: "rival"})));
@@ -744,7 +752,7 @@ function applyActs(g, e, op, refs) {
             if (a.a === "discard" && L.z === "hand") { e.paid = (e.paid || 0) + 1; e.lastDisc = d.card.id; fire(g, "discard", {seat: r.s, id: d.card.id}); }
           }
           else if (a.a === "bottom") g.p[r.s].main.unshift(d.card);
-          else if (a.a === "adv") { const col = g.p[e.seat].adv.findIndex(x => !x); if (col >= 0) { g.p[e.seat].adv[col] = newSlot(d.card); log(g, e.seat, `${nm} moved to the Adventure Area.`); } else g.p[r.s].rest.push(d.card); }
+          else if (a.a === "adv") { const col = g.p[e.seat].adv.findIndex(x => !x); if (col >= 0) { const ns = newSlot(d.card); g.p[e.seat].adv[col] = ns; log(g, e.seat, `${nm} moved to the Adventure Area.`); e.ops.splice(e.i + 1, 0, ...placeAsk(g, e.seat, ns)); } else g.p[r.s].rest.push(d.card); }
         } else if (L.z === "scenes") {
           if (a.a === "untap") { L.card.t = false; if (r.s === e.seat) fire(g, "untapscene", {seat: r.s}); } else if (a.a === "tap") L.card.t = true;
           else if (a.a === "faceup") { L.card.f = false; g.p[r.s].upTurn = g.turn; } else if (a.a === "facedown") L.card.f = true;
@@ -823,6 +831,7 @@ function execOp(g, e, op) {
       g.pick = {kind: "choose", owner: e.seat, options: e.ops[e.i].options.map(o => ({label: o.label, text: o.text})), title: e.ops[e.i].title, label: "Choose an empty slot"};
       return "wait";
     }
+    case "place": { const f = slotByU(g, op.u); if (!f || g.p[f.s].adv[op.col]) return "done"; g.p[f.s].adv[op.col] = f.sl; g.p[f.s].adv[f.c] = null; log(g, e.seat, `${CN(f.sl.c.id).name} goes in slot ${op.col + 1}.`); return "done"; }
     case "moveto": { const f = op.u ? slotByU(g, op.u) : slotByU(g, e.card.u) || slotByU(g, e.subj); if (!f || g.p[f.s].adv[op.col]) return "done"; g.p[f.s].adv[op.col] = f.sl; g.p[f.s].adv[f.c] = null; log(g, e.seat, `${CN(f.sl.c.id).name} moved to slot ${op.col + 1}.`); movedSlot(g, f.s, f.sl); return "done"; }
     case "selfplan": {
       const f = slotByU(g, e.card.u); if (!f) return "done";
@@ -838,7 +847,7 @@ function execOp(g, e, op) {
     case "selfadv": {
       const col = P.adv.findIndex(x => !x); if (col < 0) { log(g, e.seat, "No empty slot, so it stays put."); return "done"; }
       const d = detach(g, e.card.u); if (!d) return "done";
-      P.adv[col] = newSlot(d.card); log(g, e.seat, `${CN(d.card.id).name} moved to the Adventure Area.`); return "done";
+      const ns = newSlot(d.card); P.adv[col] = ns; log(g, e.seat, `${CN(d.card.id).name} moved to the Adventure Area.`); e.ops.splice(e.i + 1, 0, ...placeAsk(g, e.seat, ns)); return "done";
     }
     case "win": setWinner(g, e.seat, `${CN(e.card.id).name} reached Stage IV`); return "done";
     case "selfmod": { const f = slotByU(g, e.card.u); if (f) { f.sl.mod += op.n; log(g, e.seat, `${CN(f.sl.c.id).name} gets ${op.n > 0 ? "+" : ""}${op.n} Inspiration this turn.`); } return "done"; }
@@ -955,7 +964,7 @@ function finishPick(g, skip) {
     const pile = P[pk.op.deck || "main"];
     for (const c of pk.cards.slice().reverse()) {
       const col = P.adv.findIndex(x => !x), take = !skip && pk.chosen.includes(c.u);
-      if (take && pk.op.to === "adv" && col >= 0) { P.adv[col] = newSlot(c); log(g, pk.owner, `${CN(c.id).name} moved to the Adventure Area.`); }
+      if (take && pk.op.to === "adv" && col >= 0) { const ns = newSlot(c); P.adv[col] = ns; log(g, pk.owner, `${CN(c.id).name} moved to the Adventure Area.`); if (e) e.ops.splice(e.i + 1, 0, ...placeAsk(g, pk.owner, ns)); }
       else if (take && pk.op.to === "scene") { c.f = false; c.t = !!pk.op.tapped; P.scenes.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to the Scene Area${c.t ? ", tapped" : ""}.`); }
       else if (take && pk.op.to !== "adv") { P.hand.push(c); log(g, pk.owner, `Added ${CN(c.id).name} to Hand.`); }
       else if (take && pk.op.rest === "rest") { P.rest.push(c); log(g, pk.owner, `No empty slot for ${CN(c.id).name}, so it goes to the Retirement Area with the rest.`); }
