@@ -1797,7 +1797,7 @@ function sideHtml(seat, isOpp) {
     return `<div class="stage ${P.stage === i + 1 ? "on" : ""} ${P.stage > i + 1 ? "done" : ""} ${plan ? "has-plan" : ""}" ${canAct(seat) ? `data-drop="plan:${seat}"` : ""}>${pl}${st}<span class="num">${STAGES[i]}</span>${here}</div>`;
   }).join("");
   const mc = P.mc ? `<div class="mcbox ${P.stage ? "left" : ""}">${P.stage ? `<div class="sc small mcghost"></div>` : mcCard}<span class="lvl">Start</span></div>` : "";
-  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px"><span class="nm">${esc(P.name)} · </span>Hand ${P.hand.length}</span></div>` : "";
+  const oppHand = isOpp ? `<div class="opphand" title="${P.hand.length} cards in hand" style="--n:${Math.min(P.hand.length, 12)}">${P.hand.slice(0, 12).map(c => cardHtml(c, seat, {face: false, cls: "tiny"})).join("")}<i class="brk"></i><span class="zl" style="margin-left:22px"><span class="nm">${esc(P.name)} · </span>Hand ${P.hand.length}</span></div>` : "";
   const mat = bgCss(isOpp ? "oppMat" : "mat", isOpp ? SET.oppMat : SET.mat);
   // Phones show the Scenes as one counter (upright, tapped, face-down), unless something needs a Scene tapped or picked.
   const sceneAct = (g.pay && g.pay.seat === seat) || (boostSeat(g) === seat && canAct(seat)) || [...pk].some(k => k.startsWith(`scene:${seat}:`));

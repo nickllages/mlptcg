@@ -801,8 +801,13 @@ details.logbox .log{margin-top:7px}
 }
 .sim-full.phone .sim-hand{padding-top:12px;padding-bottom:6px;container-type:inline-size}
 .sim-full.phone .sim-hand .sc{--cw:calc(var(--hcw) * .8);margin-right:calc(var(--cw) * -.42)}
-.sim-full.phone .sim-hand .sc{margin-right:min(calc(var(--cw) * -.42), calc((100cqw - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)))}
+.sim-full.phone .sim-hand .sc{margin-right:min(calc(var(--cw) * -.42), calc((100cqw - 3px - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)))}
 .sim-full.phone .sim-hand .sc:last-child{margin-right:0}
 .sim-full.phone .sim-hand .sc.sel,.sim-full.phone .sim-hand .sc.picked{transform:translateY(-8px) scale(1.06);z-index:8;box-shadow:0 0 0 3px var(--glow),0 6px 16px rgba(0,0,0,.6)}
 .sim-full.phone .sim-hand .sc.gap-r{margin-right:calc(var(--cw) * .3)}
 .sim-full.phone .slot,.sim-full.upright.phone .slot{--cw:calc(var(--hcw) * .75);--ch:calc(var(--cw) * 1.378);width:calc(var(--cw) + 6px);height:calc(var(--ch) + 6px)}
+/* Phones: the opponent's hand is a fanned stack in a fixed space beside their Plans, overlapping more as it grows
+   (up to 12 backs; the label gives the exact count). */
+.sim-full.phone .opphand{flex:0 0 auto;width:clamp(76px, 24vw, 120px);max-width:none;container-type:inline-size}
+.sim-full.phone .opphand .sc{margin-right:min(calc(var(--cw) * -.55), calc((100cqw - 3px - var(--n, 1) * var(--cw)) / max(var(--n, 1) - 1, 1)));box-shadow:-2px 0 4px rgba(0,0,0,.45)}
+.sim-full.phone .opphand .sc:nth-last-child(3){margin-right:0}
